@@ -1,6 +1,5 @@
 #include "utils.h"
 
-// Logger global (podés cambiar el nombre del log si querés)
 t_log* logger;
 
 int crear_conexion(char* ip, char* puerto)
