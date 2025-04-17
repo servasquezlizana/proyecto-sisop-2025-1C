@@ -7,13 +7,17 @@ t_log* logger_io;
 t_log* logger_obligatorio_io;
 t_config* config_io;
 
-int fd_conexion_client_kernel;
+int fd_conexion_server_kernel;
 
 char * ip_kernel;
 char * puerto_kernel;
 char * log_level;
 
 void iniciar_parametros_globales();
+void iniciar_conexion_kernel();
+void canal_kernel();
+
+
 void enviarHandshakeIO(int respuestaEsperada, int fd_conexion);
 
 void enviarHandshake_IO(int respuestaEsperada, char * nombre, int fd_conexion);
