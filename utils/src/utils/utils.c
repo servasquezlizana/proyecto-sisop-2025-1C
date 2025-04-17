@@ -29,12 +29,9 @@ int crear_conexion(char* ip, char* puerto, t_log * unLogger, char * conectado)
     return socket_cliente;
 }
 
-/* NOTA: Agrego las variables t_log * unLogger, char * conectado
-para que se pueda usar el logger que tiene adentro la funcion
-el logger que tenia antes funciona para el TP0 pero vamos a 
-generalizar para que lo usemos todos */
 
-int iniciar_servidor(char* ip, char* puerto)
+
+int iniciar_servidor(char* ip, char* puerto, t_log * unLogger, char * conectado)
 {
     int socket_servidor;
     struct addrinfo hints, *server_info;
@@ -54,26 +51,26 @@ int iniciar_servidor(char* ip, char* puerto)
 
     listen(socket_servidor, SOMAXCONN);
 
-    log_info(logger, "Servidor escuchando en %s:%s", ip, puerto);
+    log_info(unLogger, "Servidor escuchando en %s", conectado);
 
     freeaddrinfo(server_info);
 
     return socket_servidor;
 }
 
-int esperar_cliente(int socket_servidor)
+int esperar_cliente(int socket_servidor, t_log * unLogger)
 {
     struct sockaddr_in dir_cliente;
     socklen_t tam_direccion = sizeof(struct sockaddr_in);
     int socket_cliente = accept(socket_servidor, (void*)&dir_cliente, &tam_direccion);
-    log_info(logger, "Cliente conectado con socket %d", socket_cliente);
+    log_info(unLogger, "Cliente conectado con socket %d", socket_cliente);
     return socket_cliente;
 }
 
-void liberar_conexion(int socket_cliente)
+void liberar_conexion(int socket_cliente, t_log * unLogger)
 {
     close(socket_cliente);
-    log_info(logger, "Se cerró la conexión con socket %d", socket_cliente);
+    log_info(unLogger, "Se cerró la conexión con socket %d", socket_cliente);
 }
 
 
@@ -109,7 +106,7 @@ void* serializar_paquete(t_paquete* paquete, int bytes)
     return magic;
 }
 
-void enviar_paquete(t_paquete* paquete, int socket_cliente)
+void enviar_paquete(t_paquete* paquete, int socket_cliente, t_log * unLogger)
 {
     int bytes = paquete->buffer->size + sizeof(op_code) + sizeof(int);
     void* a_enviar = serializar_paquete(paquete, bytes);
@@ -117,7 +114,7 @@ void enviar_paquete(t_paquete* paquete, int socket_cliente)
     send(socket_cliente, a_enviar, bytes, 0);
     free(a_enviar);
 
-    log_info(logger, "Paquete enviado con tamaño %d bytes", bytes);
+    log_info(unLogger, "Paquete enviado con tamaño %d bytes", bytes);
 }
 
 void eliminar_paquete(t_paquete* paquete)
@@ -128,22 +125,22 @@ void eliminar_paquete(t_paquete* paquete)
 }
 
 /* FUNCIONES MSJ */
-void enviar_mensaje(char* mensaje, int socket_cliente)
+void enviar_mensaje(char* mensaje, int socket_cliente, t_log * unLogger)
 {
     t_paquete* paquete = crear_paquete();
     agregar_a_paquete(paquete, mensaje, strlen(mensaje) + 1);
-    enviar_paquete(paquete, socket_cliente);
+    enviar_paquete(paquete, socket_cliente, unLogger);
     eliminar_paquete(paquete);
-    log_info(logger, "Mensaje enviado: %s", mensaje);
+    log_info(unLogger, "Mensaje enviado: %s", mensaje);
 }
 
-char* recibir_mensaje(int socket_cliente)
+char* recibir_mensaje(int socket_cliente, t_log * unLogger)
 {
     int size;
     recv(socket_cliente, &size, sizeof(int), MSG_WAITALL);
     char* buffer = malloc(size);
     recv(socket_cliente, buffer, size, MSG_WAITALL);
-    log_info(logger, "Mensaje recibido: %s", buffer);
+    log_info(unLogger, "Mensaje recibido: %s", buffer);
     return buffer;
 }
 

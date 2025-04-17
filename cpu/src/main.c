@@ -71,6 +71,7 @@ void canal_memoria()
     fd_conexion_server_memoria = crear_conexion(ip_memoria, puerto_memoria, logger_cpu, "CANAL MEMORIA");
     enviarHandshake_CPU(3, fd_conexion_server_memoria);
     void* aux = (void*)recibirPaqueteMemoria(fd_conexion_server_memoria);
+    free(aux);
 }
 
 /* CICLO DE EJECUCION */
@@ -127,18 +128,18 @@ void decodeExecute(char* cmdLine)
 void ejecutar_write(char* direccion, char* datos)
 {
     char * direccion_fisica = MemManagementUnit(strtoul(direccion, NULL, 10));
-    enviarPaqueteMemoria(fd_conexion_server_memoria, W_MEM, direccion_fisica, datos, NULL);
+    enviarPaqueteMemoria(fd_conexion_server_memoria, W_MEM, pid_pc, direccion_fisica, datos);
     recibirOKMemoria(fd_conexion_server_memoria);
-    log_info(logger_obligatorio_cpu, "## %s ## PID: %d - Acción: ESCRITURA - Dirección Física: %s - Valor: %s", identificador, pid_pc->pid, quitar_barras_y_concatenar(direccion_fisica), direccion_fisica, datos);
+    log_info(logger_obligatorio_cpu, "## %s ## PID: %d - Acción: ESCRITURA - Dirección Física: %s - Valor: %s", identificador, pid_pc->pid, quitar_barras_y_concatenar(direccion_fisica), datos);
 }
 
 void ejecutar_read(char* direccion, char* tamanio)
 {
     char * direccion_fisica = MemManagementUnit(strtoul(direccion, NULL, 10));
-    enviarPaqueteMemoria(fd_conexion_server_memoria, R_MEM, direccion_fisica, tamanio, NULL);
+    enviarPaqueteMemoria(fd_conexion_server_memoria, R_MEM, pid_pc, direccion_fisica, tamanio);
     char * lectura = string_new();
     lectura = (char*)recibirPaqueteMemoria(fd_conexion_server_memoria);
-    log_info(logger_obligatorio_cpu, "## %s ## PID: %d - Acción: Lectura - Dirección Física: %s - Valor: %s", identificador, pid_pc->pid, quitar_barras_y_concatenar(direccion_fisica), direccion_fisica, lectura);
+    log_info(logger_obligatorio_cpu, "## %s ## PID: %d - Acción: Lectura - Dirección Física: %s - Valor: %s", identificador, pid_pc->pid, quitar_barras_y_concatenar(direccion_fisica), lectura);
 }
 
 /* Memory Management Unit */
@@ -149,18 +150,23 @@ char* MemManagementUnit(int direccion)
         entrada_nivel_X = floor(nro_página  / cant_entradas_tabla ^ (N - X)) % cant_entradas_tabla
         desplazamiento = dirección_lógica % tamaño_página
     */
+    int indice = 0;
     int nro_pagina = floor(direccion / tam_pags);
     int desplazamiento = floor(direccion / tam_pags);
 
     char* direccion_logica_char = string_new();
-    for (size_t X = 1; X <= cant_niveles; X++)
-    {
-        string_append(&direccion_logica_char, string_itoa(floor(nro_pagina / pow(cant_entradas_tabla,(cant_niveles - X))) % cant_entradas_tabla));
-        string_append(&direccion_logica_char, "/");
-    }
-    string_append(&direccion_logica_char, desplazamiento);
 
-    return;
+    for (size_t X = 1; X <= cant_niveles; X++)
+    {   
+        indice = (int) floor(nro_pagina / pow(cant_entradas_tabla, (cant_niveles - X)));
+        string_append(&direccion_logica_char, string_itoa(indice % cant_entradas_tabla));
+        string_append(&direccion_logica_char, "/");
+        indice = 0;
+    }
+
+    string_append(&direccion_logica_char, string_itoa(desplazamiento));
+
+    return direccion_logica_char;
 }
 
 
@@ -195,27 +201,38 @@ void enviarPaqueteMemoria(int fd_conexion, int instruccion, void* valoresAEnviar
         memcpy(buffer->stream + desplazamiento, &(valores->pc), sizeof(int));
         break;
     case R_MEM:
-        uint32_t *direccion_fisica1 = (uint32_t*) masValores;
-        buffer->size = 3 * sizeof(int);
+        char* direccion_fisica1 = (char *) masValores;
+        int direccion_fisica1_length = strlen(direccion_fisica1);
+        char* tamanio = (char*) yMasValores;
+        int tamanio_length = strlen(tamanio);
+        buffer->size = 2 * sizeof(uint32_t) + direccion_fisica1_length + tamanio_length;
         buffer->stream = malloc(buffer->size);
-        memcpy(buffer->stream + desplazamiento, &(valores->pid), sizeof(int));
-        desplazamiento += sizeof(int);
-        memcpy(buffer->stream + desplazamiento, &(valores->tid), sizeof(int));
-        desplazamiento += sizeof(int);
-        memcpy(buffer->stream + desplazamiento, direccion_fisica1, sizeof(int));
+        memcpy(buffer->stream + desplazamiento, &direccion_fisica1_length, sizeof(uint32_t));
+        desplazamiento += sizeof(uint32_t);
+        memcpy(buffer->stream + desplazamiento, direccion_fisica1, direccion_fisica1_length);
+        desplazamiento += direccion_fisica1_length;
+        memcpy(buffer->stream + desplazamiento, &tamanio_length, sizeof(uint32_t));
+        desplazamiento += sizeof(uint32_t);
+        memcpy(buffer->stream + desplazamiento, tamanio, tamanio_length);
+        free(direccion_fisica1);
+        free(tamanio);
         break;
     case W_MEM:
-        uint32_t *direccion_fisica2 = (uint32_t*) masValores;
-        uint32_t *datitos = (uint32_t*) yMasValores;
-        buffer->size = 4 * sizeof(int);
+        char* direccion_fisica2 = (char *) masValores;
+        int direccion_fisica2_length = strlen(direccion_fisica2);
+        char* datos = (char*) yMasValores;
+        int datos_length = strlen(datos);
+        buffer->size = 2 * sizeof(uint32_t) + direccion_fisica2_length + datos_length;
         buffer->stream = malloc(buffer->size);
-        memcpy(buffer->stream + desplazamiento, &(valores->pid), sizeof(int));
-        desplazamiento += sizeof(int);
-        memcpy(buffer->stream + desplazamiento, &(valores->tid), sizeof(int));
-        desplazamiento += sizeof(int);
-        memcpy(buffer->stream + desplazamiento, direccion_fisica2, sizeof(int));
-        desplazamiento += sizeof(int);
-        memcpy(buffer->stream + desplazamiento, datitos, sizeof(int));
+        memcpy(buffer->stream + desplazamiento, &direccion_fisica2_length, sizeof(uint32_t));
+        desplazamiento += sizeof(uint32_t);
+        memcpy(buffer->stream + desplazamiento, direccion_fisica2, direccion_fisica2_length);
+        desplazamiento += direccion_fisica2_length;
+        memcpy(buffer->stream + desplazamiento, &datos_length, sizeof(uint32_t));
+        desplazamiento += sizeof(uint32_t);
+        memcpy(buffer->stream + desplazamiento, datos, datos_length);
+        free(direccion_fisica2);
+        free(datos);
         break;        
     default:
         break;
@@ -335,14 +352,14 @@ void* recibirPaqueteKernel(int unSocket)
     
     switch (valoresSerializados->codigo_operacion)
     {
-    case ENVIO_HILO:
-        PH* processThread_numbers = malloc(sizeof(PH));
-        memcpy(&processThread_numbers->pid, streamAux, sizeof(int));
+    case PROCESSO:
+        PID_PC* proceso = malloc(sizeof(PID_PC));
+        memcpy(&proceso->pid, streamAux, sizeof(int));
         streamAux += sizeof(int);
-        memcpy(&processThread_numbers->tid, streamAux, sizeof(int));
-        valores = malloc(sizeof(PH));
-        memcpy(valores, processThread_numbers, sizeof(PH));
-        free(processThread_numbers);
+        memcpy(&proceso->pc, streamAux, sizeof(int));
+        valores = malloc(sizeof(PID_PC));
+        memcpy(valores, proceso, sizeof(PID_PC));
+        free(proceso);
         break;
     default:
         perror("OPCODE INVALIDO");
@@ -448,7 +465,7 @@ void chequeoInterrupcion(int pid)
     if (interrupcionRecibida == pid && ciclo != 0)
     {
         log_info(logger_obligatorio_cpu, "## Llega interrupción al puerto Interrupt");
-        enviarPaqueteKernel(fd_conexion_server_dispatch, INTERRUPCION);
+        enviarPaqueteKernel(fd_conexion_server_dispatch, INTERRUPCION, NULL);
         ciclo = 0;
     }
     
@@ -458,17 +475,17 @@ void chequeoInterrupcion(int pid)
 /* TERMINAR PROGRAMA */
 void terminar_programa()
 {    
+    liberar_conexion(fd_conexion_server_memoria, logger_cpu);
     log_destroy(logger_cpu);
     log_destroy(logger_obligatorio_cpu);
 	config_destroy(config_cpu);
-    liberar_conexion(fd_conexion_server_memoria);
 }
 
 /* EXTRAS */
 char* quitar_barras_y_concatenar(char* stringg)
 {
     // Paso 1: dividir el string en partes usando "/"
-    char** partes = string_split(input, "/");
+    char** partes = string_split(stringg, "/");
 
     // Paso 2: crear un nuevo string vacío para ir concatenando
     char* resultado = string_new();
@@ -483,4 +500,19 @@ char* quitar_barras_y_concatenar(char* stringg)
 
     // Paso 5: devolver el resultado final
     return resultado;
+}
+
+instruction_code getInstructionCode(char* instr)
+{
+    if (strcmp(instr, "NOOP") == 0) return NOOP;
+    else if (strcmp(instr, "READ") == 0) return READ;
+    else if (strcmp(instr, "WRITE") == 0) return WRITE;
+    else if (strcmp(instr, "READ") == 0) return READ;
+    else if (strcmp(instr, "GOTO") == 0) return GOTO;
+    else if (strcmp(instr, "IO") == 0) return IO;
+    else if (strcmp(instr, "INIT_PROC") == 0) return INIT_PROC;
+    else if (strcmp(instr, "DUMP_MEMORY") == 0) return DUMP_MEMORY;
+    else if (strcmp(instr, "IO") == 0) return IO;
+    else if (strcmp(instr, "EXIT") == 0) return EXIT;
+    return -1;  // Caso por defecto para una instrucción no válida
 }

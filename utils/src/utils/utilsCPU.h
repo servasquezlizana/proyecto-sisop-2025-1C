@@ -54,11 +54,12 @@ typedef enum{
     ACTUALIZAR_PC,
     TAM_PAGS,
     OK,
-}op_code_C_M;
+} op_code_C_M;
 typedef enum{
+    PROCESSO,
     INTERRUPCION,
     SYSCALL,
-}op_code_C_K;
+} op_code_C_K;
 
 /* ESTRUCTURAS */
 typedef struct
@@ -106,6 +107,6 @@ void terminar_programa();
 
 /* EXTRAS */
 char* quitar_barras_y_concatenar(char* stringg);
-
+instruction_code getInstructionCode(char* instr);
 
 #endif /* UTILSCPU_H_ */
