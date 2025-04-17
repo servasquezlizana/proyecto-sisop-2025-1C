@@ -11,6 +11,7 @@
 #include<commons/log.h>
 #include<commons/config.h>
 #include <pthread.h>
+#include <commons/string.h>
 
 typedef enum
 {
