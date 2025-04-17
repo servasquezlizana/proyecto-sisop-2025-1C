@@ -4,7 +4,7 @@
 int main(int argc, char* argv[]) {
     identificador = argv[1];
     iniciar_parametros_globales();
-    iniciar_conexion_modulos();
+    //iniciar_conexion_modulos();
     pthread_t hilo_cicloDeEjecucion;
 	pthread_create(&hilo_cicloDeEjecucion, NULL, (void*)cicloDeEjecucion, NULL);
     pthread_join(hilo_cicloDeEjecucion, NULL);
@@ -70,6 +70,7 @@ void canal_memoria()
 {   
     fd_conexion_server_memoria = crear_conexion(ip_memoria, puerto_memoria, logger_cpu, "CANAL MEMORIA");
     enviarHandshake_CPU(3, fd_conexion_server_memoria);
+    void* aux = (void*)recibirPaqueteMemoria(fd_conexion_server_memoria);
 }
 
 /* CICLO DE EJECUCION */
@@ -87,7 +88,6 @@ void cicloDeEjecucion()
             char* cmdLine = (char*)recibirPaqueteMemoria(fd_conexion_server_memoria);
             decodeExecute(cmdLine);
             chequeoInterrupcion(pid_pc->pid);
-            //free(cmdLine);
         }
         
     }
@@ -103,6 +103,7 @@ void decodeExecute(char* cmdLine)
             log_info(logger_obligatorio_cpu, "## %s ## PID: %d - Ejecutando: %s", identificador, pid_pc->pc, cmd[0]);
             break;
         case WRITE:
+            ejecutar_write(cmd[1], cmd[2]);
             log_info(logger_obligatorio_cpu, "## %s ## PID: %d - Ejecutando: %s - %s %s", identificador, pid_pc->pc, cmd[0], cmd[1], cmd[2]);
             break;
         case READ:
@@ -120,6 +121,45 @@ void decodeExecute(char* cmdLine)
             break;
     }
     string_array_destroy(cmd);
+    return;
+}
+
+void ejecutar_write(char* direccion, char* datos)
+{
+    char * direccion_fisica = MemManagementUnit(strtoul(direccion, NULL, 10));
+    enviarPaqueteMemoria(fd_conexion_server_memoria, W_MEM, direccion_fisica, datos, NULL);
+    recibirOKMemoria(fd_conexion_server_memoria);
+    log_info(logger_obligatorio_cpu, "## %s ## PID: %d - Acción: ESCRITURA - Dirección Física: %s - Valor: %s", identificador, pid_pc->pid, quitar_barras_y_concatenar(direccion_fisica), direccion_fisica, datos);
+}
+
+void ejecutar_read(char* direccion, char* tamanio)
+{
+    char * direccion_fisica = MemManagementUnit(strtoul(direccion, NULL, 10));
+    enviarPaqueteMemoria(fd_conexion_server_memoria, R_MEM, direccion_fisica, tamanio, NULL);
+    char * lectura = string_new();
+    lectura = (char*)recibirPaqueteMemoria(fd_conexion_server_memoria);
+    log_info(logger_obligatorio_cpu, "## %s ## PID: %d - Acción: Lectura - Dirección Física: %s - Valor: %s", identificador, pid_pc->pid, quitar_barras_y_concatenar(direccion_fisica), direccion_fisica, lectura);
+}
+
+/* Memory Management Unit */
+char* MemManagementUnit(int direccion)
+{
+    /*
+        nro_página = floor(dirección_lógica / tamaño_página)
+        entrada_nivel_X = floor(nro_página  / cant_entradas_tabla ^ (N - X)) % cant_entradas_tabla
+        desplazamiento = dirección_lógica % tamaño_página
+    */
+    int nro_pagina = floor(direccion / tam_pags);
+    int desplazamiento = floor(direccion / tam_pags);
+
+    char* direccion_logica_char = string_new();
+    for (size_t X = 1; X <= cant_niveles; X++)
+    {
+        string_append(&direccion_logica_char, string_itoa(floor(nro_pagina / pow(cant_entradas_tabla,(cant_niveles - X))) % cant_entradas_tabla));
+        string_append(&direccion_logica_char, "/");
+    }
+    string_append(&direccion_logica_char, desplazamiento);
+
     return;
 }
 
@@ -357,14 +397,11 @@ void* recibirPaqueteMemoria(int unSocket)
         int nextInstruction_length = 0;
         memcpy(&nextInstruction_length, streamAux, sizeof(int));
         streamAux += sizeof(int);
-        // char* nextInstruction = malloc(nextInstruction_length + 1);
         char* nextInstruction = malloc(nextInstruction_length);
         valores = malloc(nextInstruction_length);
         memcpy(nextInstruction, streamAux, nextInstruction_length);
         nextInstruction[nextInstruction_length] = '\0';
         valores = nextInstruction;
-        //memcpy(valores, nextInstruction, nextInstruction_length);
-        //free(nextInstruction);
         break;
     case R_MEM:
         uint32_t bytesEnviados = 0;
@@ -372,6 +409,13 @@ void* recibirPaqueteMemoria(int unSocket)
         streamAux += sizeof(uint32_t);
         valores = malloc(sizeof(uint32_t));
         memcpy(valores, &bytesEnviados, sizeof(uint32_t));
+        break;
+    case TAM_PAGS:
+        memcpy(&tam_pags, streamAux, sizeof(int));
+        streamAux += sizeof(uint32_t);
+        memcpy(&cant_entradas_tabla, streamAux, sizeof(int));
+        streamAux += sizeof(uint32_t);
+        memcpy(&cant_niveles, streamAux, sizeof(int));
         break;
     case OK:
         break;
@@ -384,6 +428,15 @@ void* recibirPaqueteMemoria(int unSocket)
     free(valoresSerializados);
 
     return valores;
+}
+
+void recibirOKMemoria(int unSocket)
+{
+    t_paquete* valoresSerializados = malloc(sizeof(t_paquete));
+    recv(unSocket, &(valoresSerializados->codigo_operacion), sizeof(int), MSG_WAITALL);
+    if(valoresSerializados->codigo_operacion == OK) log_info(logger_cpu,"respuesta OK");
+    else log_info(logger_cpu,"respuesta no OK");
+    free(valoresSerializados);
 }
 
 /* CHECK INTERRUPT */
@@ -412,3 +465,22 @@ void terminar_programa()
 }
 
 /* EXTRAS */
+char* quitar_barras_y_concatenar(char* stringg)
+{
+    // Paso 1: dividir el string en partes usando "/"
+    char** partes = string_split(input, "/");
+
+    // Paso 2: crear un nuevo string vacío para ir concatenando
+    char* resultado = string_new();
+
+    // Paso 3: recorrer las partes y concatenar
+    for (int i = 0; partes[i] != NULL; i++) {
+        string_append(&resultado, partes[i]);
+    }
+
+    // Paso 4: liberar el array de strings
+    string_array_destroy(partes);
+
+    // Paso 5: devolver el resultado final
+    return resultado;
+}
