@@ -59,8 +59,10 @@ int iniciar_servidor(char* ip, char* puerto)
 
 int esperar_cliente(int socket_servidor)
 {
+    
     struct sockaddr_in dir_cliente;
     socklen_t tam_direccion = sizeof(struct sockaddr_in);
+    printf("Esperando Cliente.. \n");
     int socket_cliente = accept(socket_servidor, (void*)&dir_cliente, &tam_direccion);
     log_info(logger, "Cliente conectado con socket %d", socket_cliente);
     return socket_cliente;
