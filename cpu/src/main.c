@@ -5,6 +5,7 @@ int main(int argc, char* argv[]) {
     identificador = argv[1];
     iniciar_parametros_globales();
     //iniciar_conexion_modulos();
+    crear_estructuras_tlb_cache();
     pthread_t hilo_cicloDeEjecucion;
 	pthread_create(&hilo_cicloDeEjecucion, NULL, (void*)cicloDeEjecucion, NULL);
     pthread_join(hilo_cicloDeEjecucion, NULL);
@@ -27,14 +28,17 @@ void iniciar_parametros_globales()
     puerto_escucha_dispatch = config_get_string_value(config_cpu,"PUERTO_KERNEL_DISPATCH");
     puerto_escucha_interrupt = config_get_string_value(config_cpu,"PUERTO_KERNEL_INTERRUPT");
     
-    entradas_tlb = config_get_string_value(config_cpu,"ENTRADAS_TLB");
+    entradas_tlb = config_get_int_value(config_cpu,"ENTRADAS_TLB");
     reemplazo_tlb = config_get_string_value(config_cpu,"REEMPLAZO_TLB");
 
-    entradas_cache = config_get_string_value(config_cpu,"ENTRADAS_CACHE");
+    entradas_cache = config_get_int_value(config_cpu,"ENTRADAS_CACHE");
     reemplazo_cache = config_get_string_value(config_cpu,"REEMPLAZO_CACHE");
-    retardo_cache = config_get_string_value(config_cpu,"RETARDO_CACHE");
+    retardo_cache = config_get_int_value(config_cpu,"RETARDO_CACHE");
    
     log_level = config_get_string_value(config_cpu,"LOG_LEVEL");
+
+    tlb_habilitada = entradas_tlb;
+    cache_habilitada = entradas_cache;
 
 }
 
@@ -72,6 +76,13 @@ void canal_memoria()
     enviarHandshake_CPU(3, fd_conexion_server_memoria);
     void* aux = (void*)recibirPaqueteMemoria(fd_conexion_server_memoria);
     free(aux);
+}
+
+/* CREACION DE TLB Y CACHE */
+void crear_estructuras_tlb_cache()
+{
+    if(tlb_habilitada) TransLookasideBuffer = list_create(); /* TLB */
+    if(cache_habilitada) CACHE = list_create(); /* CACHE */
 }
 
 /* CICLO DE EJECUCION */
@@ -127,7 +138,11 @@ void decodeExecute(char* cmdLine)
 
 void ejecutar_write(char* direccion, char* datos)
 {
-    char * direccion_fisica = MemManagementUnit(strtoul(direccion, NULL, 10));
+    /* Traduccion de DL a DF */
+    char* direccion_fisica = MemManagementUnit(strtoul(direccion, NULL, 10));
+
+    if(mem_cache(direccion_fisica, datos)) return;
+
     enviarPaqueteMemoria(fd_conexion_server_memoria, W_MEM, pid_pc, direccion_fisica, datos);
     recibirOKMemoria(fd_conexion_server_memoria);
     log_info(logger_obligatorio_cpu, "## %s ## PID: %d - Acción: ESCRITURA - Dirección Física: %s - Valor: %s", identificador, pid_pc->pid, quitar_barras_y_concatenar(direccion_fisica), datos);
@@ -169,6 +184,61 @@ char* MemManagementUnit(int direccion)
     return direccion_logica_char;
 }
 
+/* Translation Lookside Buffer */
+
+/* Cache */
+int admin_cache(char* direccion_fisica)
+{
+    if(!cache_habilitada) return 1;
+    if(list_is_empty(CACHE)) return 2;
+
+    cache* entrada_en_cache = _find_direccion_fisica(CACHE, direccion_fisica);
+
+    if (entrada_en_cache != NULL) return 3;
+
+    if (list_size(CACHE) == entradas_cache){
+        if (!memcmp(reemplazo_cache,"CLOCK-M", 7)) return 4; 
+        if (!memcmp(reemplazo_cache,"CLOCK", 5)) return 5;
+    }
+
+    return 0;
+}
+
+int mem_cache_w(char* direccion_fisica, char* datos)
+{
+    cache* entrada_cache = malloc(sizeof(cache));
+    switch (admin_cache(direccion_fisica))
+    {
+    case 0:
+    case 2:
+        /* CARGO UNA NUEVA ENTRADA EN CACHE */
+        agrego_entrada_cache(entrada_cache, direccion_fisica, datos);
+        break;
+    case 1:
+        /* CACHE DESHABILITADA */
+        break;
+    case 3:
+        entrada_cache = _find_direccion_fisica(CACHE, direccion_fisica);
+        entrada_cache->contenido = datos;
+        entrada_cache->M = 1;
+        entrada_cache->R = 1;
+        break;
+    case 4:
+        _destroy_by_reemplazo(CACHE, 4);
+
+        /* CARGO UNA NUEVA ENTRADA EN CACHE */
+        agrego_entrada_cache(entrada_cache, direccion_fisica, datos);
+        break;
+    case 5:
+        _destroy_by_reemplazo(CACHE, 5);
+
+        /* CARGO UNA NUEVA ENTRADA EN CACHE */
+        agrego_entrada_cache(entrada_cache, direccion_fisica, datos);        
+        break;
+    default:
+        break;
+    }
+}
 
 /*SENDS*/
 void enviarHandshake_CPU(int respuestaEsperada, int fd_conexion)
@@ -515,4 +585,46 @@ instruction_code getInstructionCode(char* instr)
     else if (strcmp(instr, "IO") == 0) return IO;
     else if (strcmp(instr, "EXIT") == 0) return EXIT;
     return -1;  // Caso por defecto para una instrucción no válida
+}
+
+cache* _find_direccion_fisica(t_list* CACHE, char* direccion_fisica)
+{
+    bool _direccion_fisica_contains(void* ptr){
+        cache* nodo = (cache*) ptr;
+        return string_contains(nodo->direccion_fisica_asociada, direccion_fisica);
+    }
+    return list_find(CACHE, _direccion_fisica_contains);
+}
+
+void _destroy_by_reemplazo(t_list* CACHE, int caso)
+{
+    bool _reemplazo(void* ptr){
+        cache* nodo = (cache*) ptr;
+        if (caso == 4) return (nodo->R == 0) && (nodo->W == 0);
+        if (caso == 5) return (nodo->R == 0);
+    }
+    list_remove_and_destroy_by_condition(CACHE, _reemplazo, entrada_destroy)
+    return;
+}
+
+void entrada_destroy(void* ptr)
+{
+    cache* entrada = (cache*) ptr;
+    free(entrada->pagina);
+    free(entrada->contenido);
+    free(entrada->direccion_fisica_asociada);
+    free(entrada->R);
+    free(entrada->M);
+    free(entrada);
+    return;
+}
+
+void agrego_entrada_cache(cache* entrada, char* direccion_fisica, char* datos)
+{
+    entrada->contenido = datos; 
+    entrada->direccion_fisica_asociada = direccion_fisica;
+    entrada->M = 1;
+    entrada->R = 1;
+    list_add(CACHE, entrada);
+    return;
 }

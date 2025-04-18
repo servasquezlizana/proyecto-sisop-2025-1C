@@ -12,28 +12,34 @@ int fd_conexion_server_memoria;
 /* Variables config*/
 t_config* config_cpu;
 
-char * ip_memoria;
-char * puerto_memoria;
-char * ip_kernel;
-char * puerto_escucha_dispatch;
-char * puerto_escucha_interrupt;
-char * entradas_tlb;
-char * reemplazo_tlb;
-char * entradas_cache;
-char * reemplazo_cache;
-char * retardo_cache;
-char * log_level;
+char* ip_memoria;
+char* puerto_memoria;
+char* ip_kernel;
+char* puerto_escucha_dispatch;
+char* puerto_escucha_interrupt;
+int entradas_tlb;
+char* reemplazo_tlb;
+int entradas_cache;
+char* reemplazo_cache;
+int retardo_cache;
+char* log_level;
 
 /* Looger */
 t_log* logger_cpu;
 t_log* logger_obligatorio_cpu;
 
 /* Globales */
-char * identificador;
+char* identificador;
 int ciclo = 0;
 int tam_pags = 0;
 int cant_entradas_tabla = 0;
 int cant_niveles = 0;
+int cache_habilitada = 0;
+int tlb_habilitada = 0;
+
+/* Listas */
+t_list* TransLookasideBuffer;
+t_list* CACHE;
 
 /* CODIFICACION */
 typedef enum
@@ -70,6 +76,16 @@ typedef struct
 
 PID_PC* pid_pc;
 
+typedef struct
+{
+    int pagina;
+    char* contenido;
+    int R = 0;
+    int M = 0;
+    char* direccion_fisica_asociada;
+} cache;
+
+
 /* PARAMETROS */
 void iniciar_parametros_globales();
 
@@ -88,6 +104,9 @@ void ejecutar_read(char* direccion, char* tamanio);
 /* Memory Management Unit */
 char* MemManagementUnit(int direccion_logica);
 
+/* Cache */
+int mem_cache_w(char* direccion_fisica, char* datos);
+int admin_cache(char* direccion_fisica);
 
 /*SENDS*/
 void enviarHandshake_CPU(int respuestaEsperada, int fd_conexion);
@@ -108,5 +127,10 @@ void terminar_programa();
 /* EXTRAS */
 char* quitar_barras_y_concatenar(char* stringg);
 instruction_code getInstructionCode(char* instr);
+cache* _find_direccion_fisica(t_list* CACHE, char* direccion_fisica);
+void _destroy_by_reemplazo(t_list* CACHE, int caso);
+void entrada_destroy(void* ptr);
+void agrego_entrada_cache(cache* entrada, char* direccion_fisica, char* datos);
+
 
 #endif /* UTILSCPU_H_ */

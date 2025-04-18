@@ -12,7 +12,7 @@
 #include<commons/config.h>
 #include <pthread.h>
 #include <commons/string.h>
-
+#include <commons/collections/dictionary.h>
 typedef enum
 {
 	MENSAJE,
