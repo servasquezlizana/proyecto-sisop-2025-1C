@@ -21,3 +21,60 @@ config_memoria inicializarConfiguracionMemoria(){
 
     return config_data_memoria;
 };
+
+int iniciarServidorMemoria(int puerto)
+{
+
+    int socket_servidor;
+
+    struct addrinfo hints, *servinfo;
+
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_STREAM;
+    hints.ai_flags = AI_PASSIVE;
+
+    getaddrinfo(NULL, string_itoa(puerto), &hints, &servinfo);
+
+    // Creamos el socket de escucha del servidor
+
+    socket_servidor = socket(   servinfo->ai_family,
+                                servinfo->ai_socktype,
+                                servinfo->ai_protocol);
+
+    // Asociamos el socket a un puerto
+
+    bind(socket_servidor, servinfo->ai_addr, servinfo->ai_addrlen);
+
+    // Escuchamos las conexiones entrantes
+
+    listen(socket_servidor, SOMAXCONN);
+
+    freeaddrinfo(servinfo);
+
+    printf("Memoria lista para recibir Cliente\n");
+
+    return socket_servidor;
+}
+
+
+void handshake_recibidos(int respuesta_recibida, int cliente){
+    int respuesta = 0;
+    int handshake = 3;
+    
+    recv(cliente, &respuesta, sizeof(int), MSG_WAITALL);
+
+    if (respuesta != respuesta_recibida) { // comparo lo recibido con lo esperado
+        handshake = -1; // -1 si hay error
+        send(cliente,&handshake, sizeof(int), 0);
+        close(cliente);
+        perror("Error en el Handshake \n");
+        return;
+        // cerrar el programa
+    }
+
+    send(cliente,&handshake, sizeof(int), 0);
+    printf("Hanshake finalizado \n");
+}
+
+
