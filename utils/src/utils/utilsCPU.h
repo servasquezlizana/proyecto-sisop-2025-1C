@@ -60,6 +60,7 @@ typedef enum{
     ACTUALIZAR_PC,
     TAM_PAGS,
     OK,
+    ACTUALIZAR_MEM,
 } op_code_C_M;
 typedef enum{
     PROCESSO,

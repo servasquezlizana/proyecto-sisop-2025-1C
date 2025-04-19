@@ -226,7 +226,6 @@ int mem_cache_w(char* direccion_fisica, char* datos)
         break;
     case 4:
         _destroy_by_reemplazo(CACHE, 4);
-
         /* CARGO UNA NUEVA ENTRADA EN CACHE */
         agrego_entrada_cache(entrada_cache, direccion_fisica, datos);
         break;
