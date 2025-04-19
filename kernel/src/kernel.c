@@ -25,8 +25,8 @@ config_kernel cargar_config_kernel() {
     cfg.IP_MEMORIA = config_get_string_value(config, "IP_MEMORIA");
     cfg.PUERTO_MEMORIA = config_get_string_value(config, "PUERTO_MEMORIA");
     cfg.IP_KERNEL = config_get_string_value(config, "IP_KERNEL");
-    cfg.PUERTO_KERNEL_DISPATCH = config_get_string_value(config, "PUERTO_KERNEL_DISPATCH");
-    cfg.PUERTO_KERNEL_INTERRUPT = config_get_string_value(config, "PUERTO_KERNEL_INTERRUPT");
+    cfg.PUERTO_KERNEL_DISPATCH = config_get_string_value(config, "PUERTO_ESCUCHA_DISPATCH");
+    cfg.PUERTO_KERNEL_INTERRUPT = config_get_string_value(config, "PUERTO_ESCUCHA_INTERRUPT");
     cfg.LOG_LEVEL = config_get_string_value(config, "LOG_LEVEL");
 
     return cfg;
@@ -95,8 +95,8 @@ int main() {
     log_info(logger_kernel, "Conectado exitosamente a Memoria por socket %d", conexion_memoria);
 
     // Servidores para CPU DISPATCH e INTERRUPT
-    int server_dispatch = iniciar_servidor(config.IP_KERNEL, config.PUERTO_KERNEL_DISPATCH, logger_kernel, NULL);
-    int server_interrupt = iniciar_servidor(config.IP_KERNEL,config.PUERTO_KERNEL_INTERRUPT, logger_kernel, NULL);
+    int server_dispatch = iniciar_servidor(NULL, config.PUERTO_KERNEL_DISPATCH, logger_kernel, "DISPATCH");
+    int server_interrupt = iniciar_servidor(NULL,config.PUERTO_KERNEL_INTERRUPT, logger_kernel, "INTERRUPT");
 
     log_info(logger_kernel, "Kernel escuchando en DISPATCH (puerto %s) y INTERRUPT (puerto %s)", config.PUERTO_KERNEL_DISPATCH, config.PUERTO_KERNEL_INTERRUPT);
 
