@@ -38,7 +38,9 @@ void* atender_dispatch(void* ptr_socket) {
     int server_dispatch = *(int*)ptr_socket;
     int cliente_cpu_dispatch = esperar_cliente(server_dispatch, logger_kernel);
 
-    handshake_recibidos(2, cliente_cpu_dispatch);  // CPU
+    recibirHandshake(2, 1, cliente_cpu_dispatch);
+    //handshake_recibidos(2, cliente_cpu_dispatch);  // CPU
+    //enviar_handshake(cliente_cpu_dispatch, 1);
     log_info(logger_kernel, "Conexión recibida en DISPATCH de CPU: socket %d", cliente_cpu_dispatch);
 
     return NULL;
@@ -47,8 +49,10 @@ void* atender_dispatch(void* ptr_socket) {
 void* atender_interrupt(void* ptr_socket) {
     int server_interrupt = *(int*)ptr_socket;
     int cliente_cpu_interrupt = esperar_cliente(server_interrupt, logger_kernel);
+    recibirHandshake(5, 1, cliente_cpu_interrupt);
 
-    handshake_recibidos(2, cliente_cpu_interrupt);  // CPU
+    //handshake_recibidos(5, cliente_cpu_interrupt);  // CPU
+    //enviar_handshake(cliente_cpu_interrupt, 1);
     log_info(logger_kernel, "Conexión recibida en INTERRUPT de CPU: socket %d", cliente_cpu_interrupt);
 
     return NULL;
@@ -57,8 +61,10 @@ void* atender_interrupt(void* ptr_socket) {
 void* atender_io(void* ptr_socket) {
     int server_io = *(int*)ptr_socket;
     int cliente_io = esperar_cliente(server_io, logger_kernel);
+    recibirHandshake(4, 1, cliente_io);
 
-    handshake_recibidos(4, cliente_io);  // IO
+   // handshake_recibidos(4, cliente_io);  // IO
+    //enviar_handshake(cliente_io, 1);
     log_info(logger_kernel, "Conexión recibida de IO: socket %d", cliente_io);
 
     return NULL;
@@ -103,7 +109,8 @@ int main() {
     }
 
     // Handshake: soy Kernel (1)
-    enviar_handshake(conexion_memoria, 1);
+    enviarHandshake(3, 1, conexion_memoria);
+    //enviar_handshake(conexion_memoria, 1);
     log_info(logger_kernel, "Conectado exitosamente a Memoria por socket %d", conexion_memoria);
 
     // Servidores para CPU DISPATCH e INTERRUPT

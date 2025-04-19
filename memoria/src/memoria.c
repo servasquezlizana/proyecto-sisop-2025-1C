@@ -11,15 +11,19 @@ int main() {
     t_log_level log_level = log_level_from_string(config_data_memoria.LOG_LEVEL);
     logger_memoria = log_create("memoria.log", "memoria", 0, log_level);
 
-    int servidor_memoria = iniciarServidorMemoria(config_data_memoria.PUERTO_ESCUCHA);
+    int servidor_memoria_CPU = iniciarServidorMemoria(config_data_memoria.PUERTO_ESCUCHA);
+    int servidor_memoria_K = iniciarServidorMemoria(config_data_memoria.PUERTO_ESCUCHA);
 
-    log_info(logger_memoria, "Servidor %d iniciado en el puerto %d",servidor_memoria ,config_data_memoria.PUERTO_ESCUCHA);
+
+    log_info(logger_memoria, "Servidor CPU %d iniciado en el puerto %d",servidor_memoria_CPU ,config_data_memoria.PUERTO_ESCUCHA);
+    log_info(logger_memoria, "Servidor Kernel %d iniciado en el puerto %d",servidor_memoria_K ,config_data_memoria.PUERTO_ESCUCHA);
+
 
     pthread_t hilo_kernel, hilo_cpu;
     
     // Pasamos la dirección de servidor_memoria a ambos hilos
-    pthread_create(&hilo_cpu, NULL, gestionar_hilo_cpu, (void*)&servidor_memoria);
-    pthread_create(&hilo_kernel, NULL, gestionar_hilo_kernel, (void*)&servidor_memoria);
+    pthread_create(&hilo_cpu, NULL, gestionar_hilo_cpu, (void*)&servidor_memoria_CPU);
+    pthread_create(&hilo_kernel, NULL, gestionar_hilo_kernel, (void*)&servidor_memoria_K);
 
     // Esperamos que ambos hilos terminen
     pthread_join(hilo_cpu, NULL);
@@ -28,7 +32,8 @@ int main() {
 
     //finalizo el modulo
     log_destroy(logger_memoria);
-    close(servidor_memoria);
+    close(servidor_memoria_CPU);
+    close(servidor_memoria_K);
     return 0;
 }
 
