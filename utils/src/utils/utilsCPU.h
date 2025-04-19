@@ -80,8 +80,8 @@ typedef struct
 {
     int pagina;
     char* contenido;
-    int R = 0;
-    int M = 0;
+    int R;
+    int M;
     char* direccion_fisica_asociada;
 } cache;
 
@@ -94,6 +94,9 @@ void iniciar_conexion_modulos();
 void canal_dispatch();
 void canal_interrupt();
 void canal_memoria();
+
+/* CREACION DE TLB Y CACHE */
+void crear_estructuras_tlb_cache();
 
 /* CICLO DE EJECUCION */
 void cicloDeEjecucion();

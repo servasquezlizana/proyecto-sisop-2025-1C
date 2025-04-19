@@ -4,7 +4,7 @@
 int main(int argc, char* argv[]) {
     identificador = argv[1];
     iniciar_parametros_globales();
-    iniciar_conexion_modulos();
+    //iniciar_conexion_modulos();
     crear_estructuras_tlb_cache();
     pthread_t hilo_cicloDeEjecucion;
 	pthread_create(&hilo_cicloDeEjecucion, NULL, (void*)cicloDeEjecucion, NULL);
@@ -81,6 +81,7 @@ void crear_estructuras_tlb_cache()
 {
     if(tlb_habilitada) TransLookasideBuffer = list_create(); /* TLB */
     if(cache_habilitada) CACHE = list_create(); /* CACHE */
+    return;
 }
 
 /* CICLO DE EJECUCION */
@@ -101,11 +102,13 @@ void cicloDeEjecucion()
         }
         
     }
+
+    return;
 }
 
 void decodeExecute(char* cmdLine)
 {
-    char ** cmd = string_split(cmdLine, " ");
+    char** cmd = string_split(cmdLine, " ");
     instruction_code instr_code = getInstructionCode(cmd[0]);
    
     switch(instr_code) {
@@ -139,7 +142,7 @@ void ejecutar_write(char* direccion, char* datos)
     /* Traduccion de DL a DF */
     char* direccion_fisica = MemManagementUnit(strtoul(direccion, NULL, 10));
 
-    if(mem_cache(direccion_fisica, datos)) return;
+    if(mem_cache_w(direccion_fisica, datos)) return;
 
     enviarPaqueteMemoria(fd_conexion_server_memoria, W_MEM, pid_pc, direccion_fisica, datos);
     recibirOKMemoria(fd_conexion_server_memoria);
@@ -236,6 +239,7 @@ int mem_cache_w(char* direccion_fisica, char* datos)
     default:
         break;
     }
+    return;
 }
 
 /*SENDS*/
@@ -600,21 +604,18 @@ void _destroy_by_reemplazo(t_list* CACHE, int caso)
 {
     bool _reemplazo(void* ptr){
         cache* nodo = (cache*) ptr;
-        if (caso == 4) return (nodo->R == 0) && (nodo->W == 0);
+        if (caso == 4) return (nodo->R == 0) && (nodo->M == 0);
         if (caso == 5) return (nodo->R == 0);
     }
-    list_remove_and_destroy_by_condition(CACHE, _reemplazo, entrada_destroy)
+    list_remove_and_destroy_by_condition(CACHE, _reemplazo, entrada_destroy);
     return;
 }
 
 void entrada_destroy(void* ptr)
 {
     cache* entrada = (cache*) ptr;
-    free(entrada->pagina);
     free(entrada->contenido);
     free(entrada->direccion_fisica_asociada);
-    free(entrada->R);
-    free(entrada->M);
     free(entrada);
     return;
 }
