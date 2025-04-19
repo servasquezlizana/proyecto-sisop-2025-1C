@@ -34,7 +34,7 @@ int main() {
 
 void* gestionar_hilo_cpu(void* arg){
     int servidor_memoria = *(int*)arg;
-    int cliente_CPU = esperar_cliente(servidor_memoria);
+    int cliente_CPU = esperar_cliente(servidor_memoria, logger_memoria);
 
     handshake_recibidos(2, cliente_CPU);
     log_info(logger_memoria, "Servidor %d conectado con el CPU %d", servidor_memoria, cliente_CPU);
@@ -44,10 +44,10 @@ void* gestionar_hilo_cpu(void* arg){
 
 void* gestionar_hilo_kernel(void* arg){
     int servidor_memoria = *(int*)arg;
-    int cliente_kernel = esperar_cliente(servidor_memoria);
+    int cliente_kernel = esperar_cliente(servidor_memoria, logger_memoria);
 
     handshake_recibidos(1, cliente_kernel);
-    log_info(logger_memoria, "Servidor %d conectado con el CPU %d", servidor_memoria, cliente_kernel);
+    log_info(logger_memoria, "Servidor %d conectado con el KernelSSS %d", servidor_memoria, cliente_kernel);
 
     return NULL;
 }
