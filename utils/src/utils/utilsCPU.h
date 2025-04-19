@@ -109,7 +109,6 @@ int mem_cache_w(char* direccion_fisica, char* datos);
 int admin_cache(char* direccion_fisica);
 
 /*SENDS*/
-void enviarHandshake_CPU(int respuestaEsperada, int fd_conexion);
 void enviarPaqueteMemoria(int fd_conexion, int instruccion, void* valoresAEnviar, void* masValores, void* yMasValores);
 void enviarPaqueteKernel(int fd_conexion, int instruccion, void* valoresAEnviar);
 

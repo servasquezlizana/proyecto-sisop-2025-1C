@@ -29,8 +29,6 @@ int crear_conexion(char* ip, char* puerto, t_log * unLogger, char * conectado)
     return socket_cliente;
 }
 
-
-
 int iniciar_servidor(char* ip, char* puerto, t_log * unLogger, char * conectado)
 {
     int socket_servidor;
@@ -63,7 +61,12 @@ int esperar_cliente(int socket_servidor, t_log * unLogger)
     struct sockaddr_in dir_cliente;
     socklen_t tam_direccion = sizeof(struct sockaddr_in);
     int socket_cliente = accept(socket_servidor, (void*)&dir_cliente, &tam_direccion);
-    log_info(unLogger, "Cliente conectado con socket %d", socket_cliente);
+
+    if (socket_cliente != -1)
+        log_info(unLogger, "Cliente conectado en canal");
+    else
+        log_error(unLogger, "Error al aceptar cliente en canal");
+
     return socket_cliente;
 }
 
@@ -144,4 +147,39 @@ char* recibir_mensaje(int socket_cliente, t_log * unLogger)
     return buffer;
 }
 
+/*  HANDSHAKE SERVIDOR
+    respuestaEsperada: es la respuesta que esperarecibir del cliente. Por ejemplo, CPU enviara un 2 y Kernel esperara un 2 
+    handshake: Es el codigo del handshake del modulo. Por ejemplo, Kernel = 1, CPU = 2, Memoria = 3, IO = 4
+    fd_conexion = socket_cliente
+*/
+//recibirHandshake(1, 3, cliente_kernel); MEMORIA
+void recibirHandshake(int respuestaEsperada, int handshake, int fd_conexion) //
+{
+    int respuesta = 0;
 
+    recv(fd_conexion, &respuesta, sizeof(int),MSG_WAITALL);
+
+    if (respuesta != respuestaEsperada) { // comparo lo recibido con lo esperado
+        handshake = -1;
+        send(fd_conexion,&handshake, sizeof(int), 0);
+        close(fd_conexion);
+        perror("Error en el Handshake \n");
+        return;
+    }
+    send(fd_conexion,&handshake, sizeof(int), 0);
+    printf("Hanshake finalizado \n");
+}
+
+/* HANDSHAKE CLIENTE */
+//enviarHandshake(3, 1, socket_servidor);
+void enviarHandshake(int respuestaEsperada, int handshake, int fd_conexion)
+{
+    send(fd_conexion, &handshake, sizeof(int), 0);
+    int respuesta = 0;
+    recv(fd_conexion, &respuesta, sizeof(int),MSG_WAITALL);
+    if (respuesta != respuestaEsperada) {
+        perror("Error en el Handshake \n");
+        return;
+    }
+    printf("Hanshake finalizado \n");
+}

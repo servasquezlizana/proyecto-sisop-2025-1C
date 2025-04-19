@@ -8,8 +8,11 @@
 #include<sys/socket.h>
 #include<netdb.h>
 #include<string.h>
+#include<utils/utils.h>
 #include<commons/log.h>
 #include<commons/config.h>
+#include<commons/string.h>
+#include <pthread.h>
 
 typedef struct 
 {
@@ -25,7 +28,11 @@ typedef struct
     char* DUMP_PATH;
 }config_memoria;
 
-config_memoria inicializarConfiguracionMemoria(void);
 
+config_memoria inicializarConfiguracionMemoria(void);
+int iniciarServidorMemoria(int);
+void handshake_recibidos(int, int);
+void* gestionar_hilo_cpu (void*);
+void* gestionar_hilo_kernel (void*);
 
 #endif /* UTILSMEMORIA_H_ */
