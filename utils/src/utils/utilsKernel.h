@@ -33,7 +33,7 @@ void servidor_dispatch();
 void servidor_interrupt();
 void servidor_io();
 void conectar_memoria();
-void enviar_handshake_kernel(int esperado, int socket, const char* nombre_canal);
+
 void terminar_programa();
 
 #endif /* UTILS_KERNEL_H_ */

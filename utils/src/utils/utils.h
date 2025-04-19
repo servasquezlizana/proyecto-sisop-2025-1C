@@ -53,4 +53,11 @@ void eliminar_paquete(t_paquete* paquete);
 void enviar_mensaje(char* mensaje, int socket_cliente, t_log * unLogger);
 char* recibir_mensaje(int socket_cliente, t_log * unLogger);
 
+/* HANDSHAKE SERVIDOR */
+void recibirHandshake(int respuestaEsperada, int handshake, int fd_conexion);
+
+/* HANDSHAKE CLIENTE */
+void enviarHandshake(int respuestaEsperada, int handshake, int fd_conexion);
+
+
 #endif /* UTILS_H_ */

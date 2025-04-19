@@ -74,22 +74,29 @@ int esperar_cliente_kernel(int socket_servidor, const char* nombre_canal) {
 void servidor_dispatch() {
     int socket_servidor = iniciar_servidor_kernel(puerto_escucha_dispatch);
     int socket_cliente = esperar_cliente_kernel(socket_servidor, "DISPATCH");
-    enviar_handshake_kernel(1, socket_cliente, "DISPATCH");
+    recibirHandshake(2, 1, socket_cliente);
 }
 
 void servidor_interrupt() {
     int socket_servidor = iniciar_servidor_kernel(puerto_escucha_interrupt);
     int socket_cliente = esperar_cliente_kernel(socket_servidor, "INTERRUPT");
-    enviar_handshake_kernel(5, socket_cliente, "INTERRUPT");
+    recibirHandshake(5,1,socket_cliente);
+
 }
 
 void servidor_io() {
     int socket_servidor = iniciar_servidor_kernel(puerto_escucha_io);
     int socket_cliente = esperar_cliente_kernel(socket_servidor, "IO");
-    enviar_handshake_kernel(1, socket_cliente, "IO");
+    recibirHandshake(4, 1, socket_cliente);
 }
 
-void conectar_memoria() {
+void conectar_memoria()
+{
+    int socket_servidor = crear_conexion(ip_memoria, puerto_memoria, logger_kernel, "MEMORIA");
+    enviarHandshake(3, 1, socket_servidor);
+}
+/*
+void conectar_memoriaa() {
     struct addrinfo hints, *server_info;
     memset(&hints, 0, sizeof(hints));
 
@@ -114,25 +121,10 @@ void conectar_memoria() {
     } else {
         log_error(logger_kernel, "Error en handshake con MEMORIA. Esperado: 3, Recibido: %d", respuesta);
     }
-}
-
-void enviar_handshake_kernel(int respuestaEsperada, int socket, const char* nombre_canal) {
-    int handshake = 2;
-    send(socket, &handshake, sizeof(int), 0);
-
-    int respuesta = 0;
-    recv(socket, &respuesta, sizeof(int), MSG_WAITALL);
-
-    if (respuesta != respuestaEsperada) {
-        log_error(logger_kernel, "Error en handshake con %s. Esperado: %d, Recibido: %d", nombre_canal, respuestaEsperada, respuesta);
-        return;
-    }
-
-    log_info(logger_kernel, "Handshake exitoso con %s", nombre_canal);
-}
+}*/
 
 void terminar_programa() {
-    liberar_conexion(fd_conexion_memoria);
+    liberar_conexion(fd_conexion_memoria, logger_kernel);
     log_destroy(logger_kernel);
     log_destroy(logger_obligatorio_kernel);
     config_destroy(config_kernel);

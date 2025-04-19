@@ -35,54 +35,41 @@ void iniciar_parametros_globales()
 
 void iniciar_conexion_modulos()
 {
-    //pthread_t hilo_dispatch, hilo_interrupt, hilo_memoria;
-    pthread_t hilo_dispatch, hilo_interrupt;
-
+    pthread_t hilo_dispatch, hilo_interrupt, hilo_memoria;
 
 	pthread_create(&hilo_dispatch, NULL, (void*)canal_dispatch, NULL);
     pthread_create(&hilo_interrupt, NULL, (void*)canal_interrupt, NULL);
-	//pthread_create(&hilo_memoria, NULL, (void*)canal_memoria, NULL);
+	pthread_create(&hilo_memoria, NULL, (void*)canal_memoria, NULL);
 	
     pthread_join(hilo_interrupt, NULL);
     pthread_join(hilo_dispatch, NULL);
-    //pthread_join(hilo_memoria, NULL);
+    pthread_join(hilo_memoria, NULL);
 }
 
 void canal_dispatch()
 {
-    fd_conexion_server_dispatch = crear_conexion(ip_kernel, puerto_escucha_dispatch, logger_cpu, "CANAL DISPATCH");
-    enviarHandshake_CPU(1, fd_conexion_server_dispatch);
+    fd_conexion_server_dispatch = crear_conexion(ip_kernel, puerto_escucha_dispatch, logger_cpu, "DISPATCH");
+    enviarHandshake(1, 2, fd_conexion_server_dispatch);
 }
 
 void canal_interrupt()
 {
-    fd_conexion_server_interrupt = crear_conexion(ip_kernel, puerto_escucha_interrupt, logger_cpu, "CANAL INTERRUPT");
-    enviarHandshake_CPU(5, fd_conexion_server_interrupt);
+    fd_conexion_server_interrupt = crear_conexion(ip_kernel, puerto_escucha_interrupt, logger_cpu, "INTERRUPT");
+    enviarHandshake(1, 5, fd_conexion_server_interrupt);
 }
 
 void canal_memoria()
 {   
     fd_conexion_server_memoria = crear_conexion(ip_memoria, puerto_memoria, logger_cpu, "CANAL MEMORIA");
-    enviarHandshake_CPU(3, fd_conexion_server_memoria);
-}
-
-void enviarHandshake_CPU(int respuestaEsperada, int fd_conexion)
-{
-    int handshake = 2;
-    send(fd_conexion, &handshake, sizeof(int), 0);
-    int respuesta = 0;
-    recv(fd_conexion, &respuesta, sizeof(int),MSG_WAITALL);
-    if (respuesta != respuestaEsperada) {
-        perror("Error en el Handshake \n");
-        return;
-    }
-    printf("Hanshake finalizado \n");
+    enviarHandshake(3, 2, fd_conexion_server_dispatch);
 }
 
 void terminar_programa()
-{    
+{
+    liberar_conexion(fd_conexion_server_memoria, logger_cpu);
+    liberar_conexion(fd_conexion_server_dispatch, logger_cpu);
+    liberar_conexion(fd_conexion_server_interrupt, logger_cpu);
     log_destroy(logger_cpu);
     log_destroy(logger_obligatorio_cpu);
 	config_destroy(config_cpu);
-    liberar_conexion(fd_conexion_client_memoria);
 }
