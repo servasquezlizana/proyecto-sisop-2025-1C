@@ -14,6 +14,7 @@ typedef struct {
     char* IP_KERNEL;
     char* PUERTO_KERNEL_DISPATCH;
     char* PUERTO_KERNEL_INTERRUPT;
+    char* PUERTO_IO;
     char* LOG_LEVEL;
 } config_kernel;
 
@@ -27,6 +28,7 @@ config_kernel cargar_config_kernel() {
     cfg.IP_KERNEL = config_get_string_value(config, "IP_KERNEL");
     cfg.PUERTO_KERNEL_DISPATCH = config_get_string_value(config, "PUERTO_ESCUCHA_DISPATCH");
     cfg.PUERTO_KERNEL_INTERRUPT = config_get_string_value(config, "PUERTO_ESCUCHA_INTERRUPT");
+    cfg.PUERTO_IO = config_get_string_value(config, "PUERTO_ESCUCHA_IO");
     cfg.LOG_LEVEL = config_get_string_value(config, "LOG_LEVEL");
 
     return cfg;
@@ -48,6 +50,16 @@ void* atender_interrupt(void* ptr_socket) {
 
     handshake_recibidos(2, cliente_cpu_interrupt);  // CPU
     log_info(logger_kernel, "Conexión recibida en INTERRUPT de CPU: socket %d", cliente_cpu_interrupt);
+
+    return NULL;
+}
+
+void* atender_io(void* ptr_socket) {
+    int server_io = *(int*)ptr_socket;
+    int cliente_io = esperar_cliente(server_io, logger_kernel);
+
+    handshake_recibidos(4, cliente_io);  // IO
+    log_info(logger_kernel, "Conexión recibida de IO: socket %d", cliente_io);
 
     return NULL;
 }
@@ -97,16 +109,21 @@ int main() {
     // Servidores para CPU DISPATCH e INTERRUPT
     int server_dispatch = iniciar_servidor(NULL, config.PUERTO_KERNEL_DISPATCH, logger_kernel, "DISPATCH");
     int server_interrupt = iniciar_servidor(NULL,config.PUERTO_KERNEL_INTERRUPT, logger_kernel, "INTERRUPT");
+    int server_io = iniciar_servidor(NULL,config.PUERTO_IO , logger_kernel, "IO");
+
 
     log_info(logger_kernel, "Kernel escuchando en DISPATCH (puerto %s) y INTERRUPT (puerto %s)", config.PUERTO_KERNEL_DISPATCH, config.PUERTO_KERNEL_INTERRUPT);
 
-    pthread_t hilo_dispatch, hilo_interrupt;
+    pthread_t hilo_dispatch, hilo_interrupt, hilo_io;
 
     pthread_create(&hilo_dispatch, NULL, atender_dispatch, (void*)&server_dispatch);
     pthread_create(&hilo_interrupt, NULL, atender_interrupt, (void*)&server_interrupt);
+    pthread_create(&hilo_io, NULL, atender_io, (void*)&server_io);
+
 
     pthread_join(hilo_dispatch, NULL);
     pthread_join(hilo_interrupt, NULL);
+    pthread_join(hilo_io, NULL);
 
     // Finalización
     log_info(logger_kernel, "Finalizando Kernel");
@@ -114,5 +131,6 @@ int main() {
     close(conexion_memoria);
     close(server_dispatch);
     close(server_interrupt);
+    close(server_io);
     return 0;
 }
