@@ -11,8 +11,8 @@ int main() {
     t_log_level log_level = log_level_from_string(config_data_memoria.LOG_LEVEL);
     logger_memoria = log_create("memoria.log", "memoria", 0, log_level);
 
-    int servidor_memoria_CPU = iniciarServidorMemoria(config_data_memoria.PUERTO_ESCUCHA);
     int servidor_memoria_K = iniciarServidorMemoria(config_data_memoria.PUERTO_ESCUCHA);
+    int servidor_memoria_CPU = iniciarServidorMemoria(config_data_memoria.PUERTO_ESCUCHA);
 
 
     log_info(logger_memoria, "Servidor CPU %d iniciado en el puerto %d",servidor_memoria_CPU ,config_data_memoria.PUERTO_ESCUCHA);
@@ -40,7 +40,7 @@ int main() {
 void* gestionar_hilo_cpu(void* arg){
     int servidor_memoria = *(int*)arg;
     int cliente_CPU = esperar_cliente(servidor_memoria, logger_memoria);
-
+    
     handshake_recibidos(2, cliente_CPU);
     log_info(logger_memoria, "Servidor %d conectado con el CPU %d", servidor_memoria, cliente_CPU);
 
