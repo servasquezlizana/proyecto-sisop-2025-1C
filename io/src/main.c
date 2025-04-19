@@ -3,8 +3,7 @@
 int main(int argc, char* argv[]) {
     int * sleep_time;
     iniciar_parametros_globales();
-    fd_conexion_client_kernel = crear_conexion(ip_kernel, puerto_kernel, logger_io, "KERNEL");
-    enviarHandshakeIO(1, fd_conexion_client_kernel);
+    iniciar_conexion_kernel();
     //hacerHandshake(argv[1], sleep_time);
     //usleep(sleep_time);
     terminar_programa();
@@ -19,6 +18,21 @@ void iniciar_parametros_globales()
     ip_kernel = config_get_string_value(config_io,"IP_KERNEL");
     puerto_kernel = config_get_string_value(config_io,"PUERTO_KERNEL");
     log_level = config_get_string_value(config_io,"LOG_LEVEL");
+}
+
+void iniciar_conexion_kernel()
+{
+    pthread_t hilo_kernel;
+
+	pthread_create(&hilo_kernel, NULL, (void*)canal_kernel, NULL);
+
+    pthread_join(hilo_kernel, NULL);
+}
+
+void canal_kernel()
+{
+    fd_conexion_server_kernel = crear_conexion(ip_kernel, puerto_kernel, logger_io, "KERNEL");
+    enviarHandshakeIO(1, fd_conexion_server_kernel);
 }
 
 void enviarHandshake_IO(char * nombre, int fd_conexion)
