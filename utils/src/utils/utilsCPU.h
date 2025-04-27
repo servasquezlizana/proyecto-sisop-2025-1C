@@ -61,6 +61,8 @@ typedef enum{
     TAM_PAGS,
     OK,
     ACTUALIZAR_MEM,
+    PAG_COMPLETA,
+    MARCO,
 } op_code_C_M;
 typedef enum{
     PROCESSO,
@@ -86,6 +88,12 @@ typedef struct
     char* direccion_fisica_asociada;
 } cache;
 
+typedef struct
+{
+    int pag;
+    char* marco;
+} tlb;
+
 
 /* PARAMETROS */
 void iniciar_parametros_globales();
@@ -106,7 +114,11 @@ void ejecutar_write(char* direccion_logica, char* datos);
 void ejecutar_read(char* direccion, char* tamanio);
 
 /* Memory Management Unit */
-char* MemManagementUnit(int direccion_logica);
+int memManagementUnit(char* direccion_logica);
+char* DL_string(int direccion_logica, int* nro_pagina, int* desplazamiento);
+
+/* Translation Lookside Buffer */
+
 
 /* Cache */
 int mem_cache_w(char* direccion_fisica, char* datos);
@@ -130,10 +142,12 @@ void terminar_programa();
 /* EXTRAS */
 char* quitar_barras_y_concatenar(char* stringg);
 instruction_code getInstructionCode(char* instr);
-cache* _find_direccion_fisica(t_list* CACHE, char* direccion_fisica);
+void reemplazarEntrada(int caso);
+cache* _find_cache_by_page(t_list* CACHE, int pagina);
+cache* _find_for_reemplazo(t_list* CACHE, int caso);
 void _destroy_by_reemplazo(t_list* CACHE, int caso);
 void entrada_destroy(void* ptr);
-void agrego_entrada_cache(cache* entrada, char* direccion_fisica, char* datos);
-
+void agrego_entrada_cache(cache* entrada, int pagina, char* datos);
+tlb* _find_marco_by_page(t_list* TransLookasideBuffer, int page);
 
 #endif /* UTILSCPU_H_ */
