@@ -393,12 +393,13 @@ void enviarPaqueteMemoria(int fd_conexion, int instruccion, void* valoresAEnviar
 {
     t_buffer* buffer = malloc(sizeof(t_buffer));
     int desplazamiento = 0;
-    PID_PC* valores = (PID_PC*)valoresAEnviar;
+    
     
     switch (instruccion)
     {
     case ACTUALIZAR_PC:
     case P_INSTRUCCION:
+        PID_PC* valores = (PID_PC*)valoresAEnviar;
         buffer->size = 2 * sizeof(uint32_t);
         buffer->stream = malloc(buffer->size);
         memcpy(buffer->stream + desplazamiento, &(valores->pid), sizeof(int));
@@ -406,9 +407,9 @@ void enviarPaqueteMemoria(int fd_conexion, int instruccion, void* valoresAEnviar
         memcpy(buffer->stream + desplazamiento, &(valores->pc), sizeof(int));
         break;
     case R_MEM:
-        char* direccion_fisica1 = (char *) masValores;
+        char* direccion_fisica1 = (char *) valoresAEnviar;
         int direccion_fisica1_length = strlen(direccion_fisica1);
-        char* tamanio = (char*) yMasValores;
+        char* tamanio = (char*) masValores;
         int tamanio_length = strlen(tamanio);
         buffer->size = 2 * sizeof(uint32_t) + direccion_fisica1_length + tamanio_length;
         buffer->stream = malloc(buffer->size);
@@ -423,9 +424,9 @@ void enviarPaqueteMemoria(int fd_conexion, int instruccion, void* valoresAEnviar
         free(tamanio);
         break;
     case W_MEM:
-        char* direccion_fisica2 = (char *) masValores;
+        char* direccion_fisica2 = (char *) valoresAEnviar;
         int direccion_fisica2_length = strlen(direccion_fisica2);
-        char* datos = (char*) yMasValores;
+        char* datos = (char*) masValores;
         int datos_length = strlen(datos);
         buffer->size = 2 * sizeof(uint32_t) + direccion_fisica2_length + datos_length;
         buffer->stream = malloc(buffer->size);
@@ -438,7 +439,42 @@ void enviarPaqueteMemoria(int fd_conexion, int instruccion, void* valoresAEnviar
         memcpy(buffer->stream + desplazamiento, datos, datos_length);
         free(direccion_fisica2);
         free(datos);
-        break;        
+        break;    
+    case PAG_COMPLETA:
+        char* direccion_fisica3 = (char *) valoresAEnviar;
+        int direccion_fisica3_length = strlen(direccion_fisica2);
+        buffer->size = sizeof(uint32_t) + direccion_fisica2_length;
+        buffer->stream = malloc(buffer->size);
+        memcpy(buffer->stream + desplazamiento, &direccion_fisica2_length, sizeof(uint32_t));
+        desplazamiento += sizeof(uint32_t);
+        memcpy(buffer->stream + desplazamiento, direccion_fisica2, direccion_fisica2_length);
+        break;
+    case MARCO:
+        char* direccion_logica = (char *) valoresAEnviar;
+        int direccion_logica_length = strlen(direccion_logica);
+        buffer->size = sizeof(uint32_t) + direccion_logica_length;
+        buffer->stream = malloc(buffer->size);
+        memcpy(buffer->stream + desplazamiento, &direccion_logica_length, sizeof(uint32_t));
+        desplazamiento += sizeof(uint32_t);
+        memcpy(buffer->stream + desplazamiento, direccion_logica, direccion_logica_length);
+        break;
+    case ACTUALIZAR_MEM:
+        char* marco = (char *) valoresAEnviar;
+        int marco_length = strlen(marco);
+        char* pagina = (char*) masValores;
+        int pagina_length = strlen(pagina);
+        buffer->size = 2 * sizeof(uint32_t) + marco_length + pagina_length;
+        buffer->stream = malloc(buffer->size);
+        memcpy(buffer->stream + desplazamiento, &marco_length, sizeof(uint32_t));
+        desplazamiento += sizeof(uint32_t);
+        memcpy(buffer->stream + desplazamiento, marco, marco_length);
+        desplazamiento += marco_length;
+        memcpy(buffer->stream + desplazamiento, &pagina_length, sizeof(uint32_t));
+        desplazamiento += sizeof(uint32_t);
+        memcpy(buffer->stream + desplazamiento, pagina, pagina_length);
+        free(marco);
+        free(pagina);
+        break;
     default:
         break;
     }

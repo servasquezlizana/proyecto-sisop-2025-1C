@@ -149,5 +149,7 @@ void _destroy_by_reemplazo(t_list* CACHE, int caso);
 void entrada_destroy(void* ptr);
 void agrego_entrada_cache(cache* entrada, int pagina, char* datos);
 tlb* _find_marco_by_page(t_list* TransLookasideBuffer, int page);
+int tlb_w(int pagina, char* datos);
+void agrego_entrada_tlb(tlb* entrada, int pagina, char* marco);
 
 #endif /* UTILSCPU_H_ */
