@@ -1,9 +1,10 @@
 #include <utils/utilsIO.h>
 
 int main(int argc, char* argv[]) {
-    //int * sleep_time;
+    nombre = argv[1];
     iniciar_parametros_globales();
     iniciar_conexion_kernel();
+    while(1) peticion_kernel();
     terminar_programa();
     return EXIT_SUCCESS;
 }
@@ -31,6 +32,34 @@ void canal_kernel()
 {
     fd_conexion_server_kernel = crear_conexion(ip_kernel, puerto_kernel, logger_io, "KERNEL");
     enviarHandshake(1, 4, fd_conexion_server_kernel);
+    enviar_mensaje(nombre, fd_conexion_server_kernel, logger_io);
+}
+
+void peticion_kernel()
+{
+    t_paquete* valoresSerializados = malloc(sizeof(t_paquete));
+    valoresSerializados->buffer = malloc(sizeof(t_buffer));
+
+    recv(fd_conexion_server_kernel, &(valoresSerializados->codigo_operacion), sizeof(int), MSG_WAITALL);
+    recv(fd_conexion_server_kernel, &(valoresSerializados->buffer->size), sizeof(uint32_t), MSG_WAITALL);
+
+    void* streamAux = valoresSerializados->buffer->stream;
+
+    int pid = 0, sleeping_time = 0;
+    memcpy(pid, streamAux, sizeof(int));
+    streamAux += sizeof(int);
+    memcpy(&sleeping_time, streamAux, sizeof(int));
+    log_info(logger_obligatorio_io, "## PID: %d - Inicio de IO - Tiempo: %d", pid, sleeping_time);
+
+    usleep(sleeping_time);
+
+    send(fd_conexion_server_kernel, &peticion->pid, sizeof(int), 0);
+
+    log_info(logger_obligatorio_io, "## PID: <PID> - Fin de IO.", pid);
+
+    free(valoresSerializados->buffer->stream);
+    free(valoresSerializados->buffer);
+    free(valoresSerializados);
 }
 
 void terminar_programa()
