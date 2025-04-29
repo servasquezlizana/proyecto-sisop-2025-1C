@@ -68,6 +68,7 @@ typedef enum{
     PROCESSO,
     INTERRUPCION,
     SYSCALL,
+    NEW_CPU,
 } op_code_C_K;
 
 /* ESTRUCTURAS */
@@ -93,6 +94,11 @@ typedef struct
     int pag;
     char* marco;
 } tlb;
+
+typedef struct
+{
+    
+}parametros_CPU;
 
 
 /* PARAMETROS */
@@ -151,5 +157,6 @@ void agrego_entrada_cache(cache* entrada, int pagina, char* datos);
 tlb* _find_marco_by_page(t_list* TransLookasideBuffer, int page);
 int tlb_w(int pagina, char* datos);
 void agrego_entrada_tlb(tlb* entrada, int pagina, char* marco);
+int _index_entrada_tlb(t_list* TransLookasideBuffer, tlb* entrada);
 
 #endif /* UTILSCPU_H_ */
