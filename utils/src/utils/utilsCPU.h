@@ -119,20 +119,23 @@ void decodeExecute(char* cmdLine);
 void ejecutar_write(char* direccion_logica, char* datos);
 void ejecutar_read(char* direccion, char* tamanio);
 
-/* Memory Management Unit */
-int memManagementUnit(char* direccion_logica);
+/* Recrear DL para Mem o CACHE */
 char* DL_string(int direccion_logica, int* nro_pagina, int* desplazamiento);
 
 /* Translation Lookside Buffer */
-
+int admin_tlb(int pagina);
+void tlb_w(int pagina, char* marco);
 
 /* Cache */
-int mem_cache_w(char* direccion_fisica, char* datos);
-int admin_cache(char* direccion_fisica);
+void mem_cache_w(int pagina, char* datos);
+int admin_cache(int pagina);
 
 /*SENDS*/
 void enviarPaqueteMemoria(int fd_conexion, int instruccion, void* valoresAEnviar, void* masValores, void* yMasValores);
 void enviarPaqueteKernel(int fd_conexion, int instruccion, void* valoresAEnviar);
+void enviarHandshake_CPU(int respuestaEsperada, int fd_conexion);
+void actualizar_memoria();
+
 
 /*RCVS*/
 void* recibirPaqueteKernel(int unSocket);
@@ -152,11 +155,10 @@ void reemplazarEntrada(int caso);
 cache* _find_cache_by_page(t_list* CACHE, int pagina);
 cache* _find_for_reemplazo(t_list* CACHE, int caso);
 void _destroy_by_reemplazo(t_list* CACHE, int caso);
-void entrada_destroy(void* ptr);
+static void entrada_destroy(void* ptr);
 void agrego_entrada_cache(cache* entrada, int pagina, char* datos);
 tlb* _find_marco_by_page(t_list* TransLookasideBuffer, int page);
-int tlb_w(int pagina, char* datos);
 void agrego_entrada_tlb(tlb* entrada, int pagina, char* marco);
-int _index_entrada_tlb(t_list* TransLookasideBuffer, tlb* entrada);
+int _index_entrada_tlb(tlb* entrada);
 
 #endif /* UTILSCPU_H_ */
