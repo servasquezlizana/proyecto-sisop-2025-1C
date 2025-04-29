@@ -71,14 +71,15 @@ void canal_dispatch()
 {
     fd_conexion_server_dispatch = crear_conexion(ip_kernel, puerto_escucha_dispatch, logger_cpu, "CANAL DISPATCH");
     enviarHandshake(1, 2, fd_conexion_server_dispatch);
-
-    //enviarPaqueteKernel(fd_conexion_server_dispatch, NEW_CPU, )
+    enviarPaqueteKernel(fd_conexion_server_dispatch, NEW_CPU, identificador);
 }
 
 void canal_interrupt()
 {
     fd_conexion_server_interrupt = crear_conexion(ip_kernel, puerto_escucha_interrupt, logger_cpu, "CANAL INTERRUPT");
     enviarHandshake(1, 5, fd_conexion_server_interrupt);
+    enviarPaqueteKernel(fd_conexion_server_interrupt, NEW_CPU, identificador);
+
 }
 
 void canal_memoria()
@@ -655,8 +656,16 @@ void enviarPaqueteKernel(int fd_conexion, int instruccion, void* valoresAEnviar)
             buffer->stream = malloc(buffer->size);
             memcpy(buffer->stream + desplazamiento, &(valores->pid), sizeof(int));
             desplazamiento += sizeof(int);
-            memcpy(buffer->stream + desplazamiento, &(valores->pc), sizeof(int)); 
-        break;
+            memcpy(buffer->stream + desplazamiento, &(valores->pc), sizeof(int));
+            break;
+        case NEW_CPU:
+            char* cpu_id = (char*)valoresAEnviar;
+            int cpu_id_length = strlen(cpu_id);
+            buffer->size = sizeof(uint32_t) + cpu_id_length;
+            buffer->stream = malloc(buffer->size);
+            memcpy(buffer->stream + desplazamiento, &cpu_id_length, sizeof(uint32_t));
+            desplazamiento += sizeof(uint32_t);
+            memcpy(buffer->stream + desplazamiento, cpu_id, cpu_id_length);
             break;
     }
     
