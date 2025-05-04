@@ -42,7 +42,8 @@ RUNDIRS = $(SHARED_LIBPATHS:%=$(shell pwd)/%/lib)
 OBJS = $(patsubst src/%.c,obj/%.o,$(SRCS_C))
 
 # Set output
-OUT = $(call outname,$(NAME))
+OUT = memoria.out
+
 
 # Set test folder
 TESTS_DIR=tests
