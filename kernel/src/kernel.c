@@ -45,9 +45,26 @@ void* atender_dispatch(void* ptr_socket) {
     //handshake_recibidos(2, cliente_cpu_dispatch);  // CPU
     //enviar_handshake(cliente_cpu_dispatch, 1);
     log_info(logger_kernel, "Conexión recibida en DISPATCH de CPU: socket %d", cliente_cpu_dispatch);
+    // Ejemplo simplificado de recibir PCB y manejar syscall I/O
+    t_paquete* paquete = recibir_paquete(cliente_cpu_dispatch);
+    if (paquete->codigo_operacion == SYSCALL_IO) {
+        pcb* p = deserializar_pcb(paquete->buffer); // Necesitás una función para esto
+        mover_proceso(cola_exec, cola_blocked, p, BLOCKED);
 
+        // Simular que termina el IO después de un tiempo
+        sleep(3);
+        mover_proceso(cola_blocked, cola_ready, p, READY);
+    }
+    if (paquete->codigo_operacion == PROCESO_EXIT) {
+        pcb* p = deserializar_pcb(paquete->buffer);
+        mover_proceso(cola_exec, cola_exit, p, EXIT); // ya hace DELETE a Memoria si agregaste eso
+        imprimir_metricas(p);
+    }
+    
     return NULL;
 }
+
+
 
 void* atender_interrupt(void* ptr_socket) {
     int server_interrupt = *(int*)ptr_socket;
@@ -134,8 +151,16 @@ pcb* crear_pcb(unsigned int pid) {
         nuevo_pcb->mt[i] = 0;
     }
     nuevo_pcb->me[NEW]++;
+    enviar_init_a_memoria(conexion_memoria, nuevo_pcb->pid);
     printf(" proceso PID %d creado en estado NEW\n", nuevo_pcb->pid);
     return nuevo_pcb;
+}
+
+void enviar_init_a_memoria(int socket_memoria, int pid) {
+    t_paquete* paquete = crear_paquete(INIT);
+    agregar_a_paquete(paquete, &pid, sizeof(int));
+    enviar_paquete(paquete, socket_memoria);
+    eliminar_paquete(paquete);
 }
 
 const char* estado_to_string(estado_proceso estado) {
@@ -201,7 +226,20 @@ void mover_proceso(t_list* origen, t_list* destino, pcb* proceso, estado_proceso
     }  // lo elimina de origen
     list_add(destino, proceso);                // lo agrega a destino
     cambiar_estado(proceso, nuevo_estado);     // cambia estado y actualiza las metricas
+    if (nuevo_estado == EXIT) {
+        enviar_delete_a_memoria(conexion_memoria, proceso->pid);
+    }
 }
+
+
+
+void enviar_delete_a_memoria(int socket_memoria, int pid) {
+    t_paquete* paquete = crear_paquete(DELETE);
+    agregar_a_paquete(paquete, &pid, sizeof(int));
+    enviar_paquete(paquete, socket_memoria);
+    eliminar_paquete(paquete);
+}
+
 
 void planificador_fifo() {
     while (1) {
@@ -211,6 +249,7 @@ void planificador_fifo() {
             list_add(cola_exec, p);              // lo agrego al final de cola exec
 
             printf("ejecutando proceso PID %d\n", p->pid);
+            enviar_pcb_a_cpu(cliente_cpu_dispatch, p);
             sleep(2);                           // sleep simula una rafaga de CPU
 
             /* verifico si el proceso debe bloquearse por I/O, supongo que depende del pid que nos envia I/O
@@ -227,6 +266,16 @@ void planificador_fifo() {
             sleep(1);
         }
     }
+}
+
+void enviar_pcb_a_cpu(int socket_dispatch, pcb* proceso) {
+    t_paquete* paquete = crear_paquete(PCB_A_CPU); // Definí este `op_code`
+    agregar_a_paquete(paquete, &(proceso->pid), sizeof(unsigned int));
+    agregar_a_paquete(paquete, &(proceso->pc), sizeof(unsigned int));
+    // Agregá más datos si es necesario
+
+    enviar_paquete(paquete, socket_dispatch);
+    eliminar_paquete(paquete);
 }
 
 
