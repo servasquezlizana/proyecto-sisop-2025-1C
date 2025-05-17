@@ -35,5 +35,40 @@ case ACTUALIZAR_MEM:
 
 
 IO/KERNEL
-Cuando Kernel le envia una peticion a IO le envia en el cod operacion = 4, pid y el sleeping_time
-IO devuelve el pid como confirmacion que termino la tarea
+    Cuando Kernel le envia una peticion a IO le envia en el cod operacion = 4, pid y el sleeping_time
+    IO devuelve el pid como confirmacion que termino la tarea
+
+typedef enum{
+    PROCESSO,
+    INTERRUPCION,
+    SYSCALL,
+    NEW_CPU,
+} op_code_C_K;
+
+
+case PROCESSO:
+    Se lo envia kernel a cpu cuando se crea un proceso
+    
+    kernel envia el pid del proceso y el pc
+
+case INTERRUPCION:
+    se lo envia kernel a cpu, cuando hay una interrupcion
+
+    kernel envia el pid del proceso
+
+    cpu devuelve el pid como un OK
+
+case SYSCALL:
+    cuando cpu interpreta que es una syscall 
+    
+    cpu envia a kernel la linea de instruccion enviada por memoria, hace como de pasa manos para que kernel administre la syscall como quiera
+
+    ****haciendo esto me dicuenta que falta algo mas en el check, voy a tratar de hacer lo hoy ****
+
+case NEW_CPU:
+    lo envia cpu a kernel
+
+    cpu envia a kernel el identificador del cpu cuando se ejecuta
+    ➜ ~ ./bin/cpu [identificador]
+
+    ****Kernel podria devolver un OK o un no dependen como quieran****

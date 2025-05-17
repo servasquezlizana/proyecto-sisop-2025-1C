@@ -667,6 +667,13 @@ void enviarPaqueteKernel(int fd_conexion, int instruccion, void* valoresAEnviar)
             desplazamiento += sizeof(uint32_t);
             memcpy(buffer->stream + desplazamiento, cpu_id, cpu_id_length);
             break;
+        case INTERRUPCION:
+            int pid;
+            *pid = (int*)valoresAEnviar;
+            buffer->size = sizeof(uint32_t);
+            buffer->stream = malloc(buffer->size);
+            memcpy(buffer->stream + desplazamiento, &pid, sizeof(uint32_t));
+            break;
     }
     
     // Creo Paquete para enviar
@@ -739,6 +746,11 @@ void* recibirPaqueteKernel(int unSocket)
         memcpy(valores, proceso, sizeof(PID_PC));
         free(proceso);
         break;
+    case INTERRUPCION:
+        int pid;
+        memcpy(&pid, streamAux, sizeof(int));
+        valores = *pid;
+        break;    
     default:
         perror("OPCODE INVALIDO");
         break;
@@ -836,14 +848,14 @@ void recibirOKMemoria(int unSocket)
 
 /* CHECK INTERRUPT */
 void chequeoInterrupcion(int pid)
-{
+{   
     int interrupcionRecibida = 0;
-    recv(fd_conexion_server_interrupt, &interrupcionRecibida, sizeof(int), MSG_DONTWAIT);
+    interrupcionRecibida = (int*)recibirPaqueteKernel(fd_conexion_server_interrupt);
 
     if (interrupcionRecibida == pid && ciclo != 0)
     {
         log_info(logger_obligatorio_cpu, "## Llega interrupción al puerto Interrupt");
-        enviarPaqueteKernel(fd_conexion_server_dispatch, INTERRUPCION, NULL);
+        enviarPaqueteKernel(fd_conexion_server_interrupt, INTERRUPCION, interrupcionRecibida);
         if(cache_habilitada) actualizar_memoria();
         ciclo = 0;
     }
