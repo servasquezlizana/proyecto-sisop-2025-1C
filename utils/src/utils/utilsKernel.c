@@ -13,6 +13,7 @@ config_kernel cargar_config_kernel(){
     cfg.PUERTO_KERNEL_INTERRUPT = config_get_string_value(config, "PUERTO_ESCUCHA_INTERRUPT");
     cfg.PUERTO_IO = config_get_string_value(config, "PUERTO_ESCUCHA_IO");
     cfg.LOG_LEVEL = config_get_string_value(config, "LOG_LEVEL");
+    cfg.ALGORITMO_INGRESO_A_READY = config_get_string_value(config, "ALGORITMO_INGRESO_A_READY");
 
     return cfg;
 }
@@ -79,11 +80,6 @@ void handshake_recibidos(int codigo_esperado, int socket) {
 }
 
 
-
-pcb* crear_pcb(unsigned int pid);
-void cambiar_estado(pcb* pcb, estado_proceso nuevo_estado);
-void imprimir_metricas(pcb* pcb);
-
 pcb* crear_pcb(unsigned int pid) {
     pcb* nuevo_pcb = malloc(sizeof(pcb));
     if (!nuevo_pcb) {
@@ -140,19 +136,35 @@ void inicializar_colas_planificacion() {
     cola_suspended_blocked = list_create();
     cola_exit = list_create();
 }
+void inicializar_colas_mutex_planificacion(){
+    pthread_mutex_init(&mutex_cola_new, NULL);
+    pthread_mutex_init(&mutex_cola_ready, NULL);
+    pthread_mutex_init(&mutex_cola_suspended_ready, NULL);
+}
 
 void destruir_colas_planificacion() {
-    list_destroy_and_destroy_elements(cola_new, free);
+    list_destroy_and_destroy_elements(cola_new, free); // libera la lista y su contenido (los pcb*)
     list_destroy_and_destroy_elements(cola_ready, free);
     list_destroy_and_destroy_elements(cola_exec, free);
     list_destroy_and_destroy_elements(cola_blocked, free);
     list_destroy_and_destroy_elements(cola_suspended_ready, free);
     list_destroy_and_destroy_elements(cola_suspended_blocked, free);
     list_destroy_and_destroy_elements(cola_exit, free);
-} // libera la lista y su contenido (los pcb*)
+}
+void destruir_colas_mutex_planificacion(){
+    pthread_mutex_destroy(&mutex_cola_new);
+    pthread_mutex_destroy(&mutex_cola_ready);
+    pthread_mutex_destroy(&mutex_cola_suspended_ready);
+} 
+
+void destruir_semaforos(){
+    sem_destroy(&sem_procesos_en_new_o_suspended_ready);
+}
 
 //mover proceso de una lista a otra
 void mover_proceso(t_list* origen, t_list* destino, pcb* proceso, estado_proceso nuevo_estado) {
+    if (proceso->estado_actual == nuevo_estado) return; // evita transiciones inválidas
+    
     if (origen != NULL) {
         list_remove_element(origen, proceso);
     }  // lo elimina de origen
@@ -160,30 +172,131 @@ void mover_proceso(t_list* origen, t_list* destino, pcb* proceso, estado_proceso
     cambiar_estado(proceso, nuevo_estado);     // cambia estado y actualiza las metricas
 }
 
-void planificador_fifo() {
-    while (1) {
-        if (!list_is_empty(cola_ready)) {
-            pcb* p = list_remove(cola_ready, 0); // elimina y retorna el primer proceso en ready
-            cambiar_estado(p, EXEC);             // cambio su estado a exec 
-            list_add(cola_exec, p);              // lo agrego al final de cola exec
+bool memoria_disponible(int memoria_requerida) { //para enviar un paquete con la memoria requerida de un proceso a memoria y esperar respuesta
+    /*
+    // creo el paquete
+    t_paquete* paquete = crear_paquete();
+    paquete->codigo_operacion = SOLICITAR_MEMORIA;
 
-            printf("ejecutando proceso PID %d\n", p->pid);
-            sleep(2);                           // sleep simula una rafaga de CPU
+    // agrego el int memoria_requerida al paquete
+    agregar_a_paquete(paquete, &memoria_requerida, sizeof(int));
 
-            /* verifico si el proceso debe bloquearse por I/O, supongo que depende del pid que nos envia I/O
-            if (espera_io) {
-                 mover_proceso(cola_exec, cola_blocked, p, BLOCKED);
-            } */
+    // envio el paquete
+    enviar_paquete(paquete, conexion_memoria, logger_kernel);
 
-            list_remove_element(cola_exec, p);  // sacarlo de EXEC
+    // libero memoria del paquete
+    eliminar_paquete(paquete);
 
-            mover_proceso(NULL, cola_exit, p, EXIT); // x ahora, lo terminamos directamente pero podria ir a BLOCKED
+    // espero la respuesta de memoria (int 1 = disponible, 0 = no disponible)
+    int respuesta; // mi buffer donde guardo la respuesta recibida de memoria
+    recv(conexion_memoria, &respuesta, sizeof(int), 0);
 
-            printf("proceso PID %d finalizado, paso a EXIT\n", p->pid);
-        } else {
-            sleep(1);
-        }
-    }
+    log_info(logger_kernel, "Respuesta de memoria: %s", respuesta == 1 ? "Disponible" : "No disponible");
+
+    return respuesta == 1;
+    */
+   return true;
+    
 }
 
+void* planificador_largo_plazo(void* arg) {
+    config_kernel config = *((config_kernel*)arg);
+    
+    while (1) {
+        // Espera hasta que haya procesos en NEW o SUSPENDED_READY
+        sem_wait(&sem_procesos_en_new_o_suspended_ready);
 
+        pthread_mutex_lock(&mutex_cola_suspended_ready);
+
+        // Prioridad: pasar de SUSPENDED_READY a READY
+        while (!list_is_empty(cola_suspended_ready)) {
+            pcb* p = list_get(cola_suspended_ready, 0);
+            if (memoria_disponible(p->memoria_requerida)) {
+                list_remove(cola_suspended_ready, 0);
+                pthread_mutex_unlock(&mutex_cola_suspended_ready);
+
+                pthread_mutex_lock(&mutex_cola_ready);
+                mover_proceso(NULL, cola_ready, p, READY);
+                pthread_mutex_unlock(&mutex_cola_ready);
+
+                pthread_mutex_lock(&mutex_cola_suspended_ready);
+            } else {
+                break;  // no hay memoria
+            }
+        }
+
+        // Si aun hay procesos en SUSP_READY, no sigo con NEW
+        if (!list_is_empty(cola_suspended_ready)) {
+            pthread_mutex_unlock(&mutex_cola_suspended_ready);
+            continue;
+        }
+        pthread_mutex_unlock(&mutex_cola_suspended_ready);
+
+        // Algoritmo FIFO
+        pthread_mutex_lock(&mutex_cola_new);
+
+        if (strcmp(config.ALGORITMO_INGRESO_A_READY, "FIFO") == 0) {
+            if (!list_is_empty(cola_new)) {
+                pcb* p = list_get(cola_new, 0);
+                if (memoria_disponible(p->memoria_requerida)) {
+                    list_remove(cola_new, 0);
+                    pthread_mutex_unlock(&mutex_cola_new);
+
+                    pthread_mutex_lock(&mutex_cola_ready);
+                    mover_proceso(NULL, cola_ready, p, READY);
+                    pthread_mutex_unlock(&mutex_cola_ready);
+                } else {
+                    pthread_mutex_unlock(&mutex_cola_new);
+                }
+            } else {
+                pthread_mutex_unlock(&mutex_cola_new);
+            }
+        }
+
+        // Algoritmo proceso mas chico primero
+        if (strcmp(config.ALGORITMO_INGRESO_A_READY, "PROCESO_MAS_CHICO_PRIMERO") == 0) {
+            
+            // Repite mientras haya procesos en NEW
+            while (!list_is_empty(cola_new)) {
+                int index_min = -1;
+                pcb* pcb_min = NULL;
+
+                // Busca el proceso con menor memoria requerida
+                for (int i = 0; i < list_size(cola_new); i++) {
+                    pcb* p = list_get(cola_new, i);
+
+                    // Si no hay memoria suficiente, lo saltea
+                    if (!memoria_disponible(p->memoria_requerida))
+                        continue;
+
+                    // Si es el primero o tiene menos memoria que el actual minimo, lo guarda
+                    if (pcb_min == NULL || p->memoria_requerida < pcb_min->memoria_requerida) {
+                        pcb_min = p;
+                        index_min = i;
+                    }
+                }
+
+                // Si no encontro ninguno que entre en memoria, termina
+                if (pcb_min == NULL)
+                    break;
+
+                // Lo remueve de NEW
+                list_remove(cola_new, index_min);
+                pthread_mutex_unlock(&mutex_cola_new);
+
+                // Lo mueve a READY
+                pthread_mutex_lock(&mutex_cola_ready);
+                mover_proceso(NULL, cola_ready, pcb_min, READY);
+                pthread_mutex_unlock(&mutex_cola_ready);
+
+                // Retoma el acceso a NEW (por si hay mas)
+                pthread_mutex_lock(&mutex_cola_new);
+            }
+            
+            // Libera el mutex de la cola NEW al salir del algoritmo
+            pthread_mutex_unlock(&mutex_cola_new);
+
+        }
+    }
+    return NULL;
+}

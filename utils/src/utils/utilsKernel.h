@@ -15,6 +15,7 @@
 #include <time.h>
 #include <stdint.h>
 #include <commons/collections/list.h>
+#include <semaphore.h>
 
 // Declaraciones de variables globales
 extern t_log* logger_kernel;
@@ -29,6 +30,7 @@ typedef struct {
     char* PUERTO_KERNEL_INTERRUPT;
     char* PUERTO_IO;
     char* LOG_LEVEL;
+    char* ALGORITMO_INGRESO_A_READY;
 } config_kernel;
 
 // Estados de los procesos
@@ -44,7 +46,7 @@ typedef struct {
     long long unsigned int mt[ESTADO_CANTIDAD];
     time_t tiempo_inicio_estado;
     estado_proceso estado_actual;
-    //int memoria_requerida;
+    int memoria_requerida;
     //double estimacion_rafaga; // para SJF
 } pcb;
 
@@ -57,6 +59,15 @@ extern t_list* cola_blocked;           // bloqueados esperando I/O
 extern t_list* cola_suspended_ready;   // listos pero suspendidos
 extern t_list* cola_exit;              // finalizados
 extern t_list* cola_suspended_blocked; // bloqueados y suspendidos
+
+// Mutex para proteger cada cola
+extern pthread_mutex_t mutex_cola_new;
+extern pthread_mutex_t mutex_cola_ready;
+extern pthread_mutex_t mutex_cola_suspended_ready;
+
+// Semaforo para avisar al planificador de largo plazo
+extern sem_t sem_procesos_en_new_o_suspended_ready;
+
 
 void iniciar_parametros_globales();
 void servidor_dispatch();
@@ -75,9 +86,14 @@ pcb* crear_pcb(unsigned int pid);
 void cambiar_estado(pcb* pcb, estado_proceso nuevo_estado);
 void imprimir_metricas(pcb* pcb);
 void inicializar_colas_planificacion();
+void inicializar_colas_mutex_planificacion();
 void destruir_colas_planificacion();
+void destruir_colas_mutex_planificacion();
+void destruir_semaforos();
 void mover_proceso(t_list* origen, t_list* destino, pcb* proceso, estado_proceso nuevo_estado);
-void planificador_fifo();
+bool memoria_disponible(int memoria_requerida);
+void* planificador_largo_plazo(void* arg);
+
 
 
 #endif /* UTILS_KERNEL_H_ */

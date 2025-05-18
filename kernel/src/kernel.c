@@ -12,6 +12,12 @@ t_list* cola_suspended_ready;
 t_list* cola_suspended_blocked;
 t_list* cola_exit;
 
+sem_t sem_procesos_en_new_o_suspended_ready;
+
+pthread_mutex_t mutex_cola_new = PTHREAD_MUTEX_INITIALIZER;
+pthread_mutex_t mutex_cola_ready = PTHREAD_MUTEX_INITIALIZER;
+pthread_mutex_t mutex_cola_suspended_ready = PTHREAD_MUTEX_INITIALIZER;
+
 int main() {
     config_kernel config = cargar_config_kernel();
 
@@ -45,28 +51,68 @@ int main() {
     pthread_create(&hilo_io, NULL, atender_io, (void*)&server_io);
 
 
+    inicializar_colas_planificacion(); // crea las listas y estructuras necesarias
+    inicializar_colas_mutex_planificacion();
+
+    sem_init(&sem_procesos_en_new_o_suspended_ready, 0, 0); // Inicializo el semaforo en 0, ya que no hay procesos inicialmente para planificar
+
+    // Crear hilo del planificador de largo plazo
+    pthread_t hilo_largo_plazo;
+    pthread_create(&hilo_largo_plazo, NULL, planificador_largo_plazo, (void*)&config);
+
+    // ===============================
+    // Crear procesos de prueba en NEW
+    // ===============================
+
+    pcb* p1 = crear_pcb(1);
+    p1->memoria_requerida = 12;
+
+    pcb* p2 = crear_pcb(2);
+    p2->memoria_requerida = 10;
+
+    pcb* p3 = crear_pcb(3);
+    p3->memoria_requerida = 3;
+
+    // Simular que uno quedó suspendido (tiene prioridad)
+    cambiar_estado(p3, SUSPENDED_READY);
+
+    // Cargar los procesos en sus colas respectivas
+    pthread_mutex_lock(&mutex_cola_new);
+    list_add(cola_new, p1);
+    list_add(cola_new, p2);
+    pthread_mutex_unlock(&mutex_cola_new);
+
+    pthread_mutex_lock(&mutex_cola_suspended_ready);
+    list_add(cola_suspended_ready, p3);
+    pthread_mutex_unlock(&mutex_cola_suspended_ready);
+
+    // Despertar al planificador de largo plazo para notificarle que hay procesos en new o suspready
+    sem_post(&sem_procesos_en_new_o_suspended_ready);
+    sem_post(&sem_procesos_en_new_o_suspended_ready);
+    sem_post(&sem_procesos_en_new_o_suspended_ready);
+
+    // Esperar un momento para que el planificador haga su trabajo
+    sleep(2);
+
+    // Mostrar procesos que estan en READY
+    pthread_mutex_lock(&mutex_cola_ready);
+    for (int i = 0; i < list_size(cola_ready); i++) {
+        pcb* p = list_get(cola_ready, i);
+        printf("→ Proceso en READY: PID=%d\n", p->pid);
+    }
+    pthread_mutex_unlock(&mutex_cola_ready);
+
+
+
     pthread_join(hilo_dispatch, NULL);
     pthread_join(hilo_interrupt, NULL);
     pthread_join(hilo_io, NULL);
+    pthread_join(hilo_largo_plazo, NULL);
 
-    //probando planificacion fifo con listas enlazadas
-    inicializar_colas_planificacion();     
-
-    for (int i = 1; i <= 3; i++) {          // Creo 3 procesos con el pcb de ejemplo (armo lista enlazada) y admito 3 procesos
-        pcb* p = crear_pcb(i);
-        list_add(cola_new, p);
-        /* verifico que hay memoria disponible para pasar de NEW a READY, 
-        if (!memoria_disponible(p->memoria_requerida)) {
-            mover_proceso(cola_new, cola_suspended_ready, p, SUSPENDED_READY);
-            continue;
-        } */
-        mover_proceso(cola_new, cola_ready, p, READY);      //el planificador de largo plazo lo admitiria a ready
-    }
-
-    planificador_fifo();
     destruir_colas_planificacion();
-    
-   
+    destruir_colas_mutex_planificacion();
+    destruir_semaforos();
+
     // Finalización
     log_info(logger_kernel, "Finalizando Kernel");
     log_destroy(logger_kernel);
