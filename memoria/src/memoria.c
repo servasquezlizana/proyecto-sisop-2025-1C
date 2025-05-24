@@ -3,6 +3,7 @@
 
 t_dictionary* pseudocodigo;
 t_log* logger_memoria;
+pthread_mutex_t pseudocodigo_mtx;
 
 
 int main() {
@@ -23,7 +24,8 @@ int main() {
 
     // Diccionario para almacenar pseudocódigo por PID
     pseudocodigo = dictionary_create();
-
+    //Inicializamos el Semaforo
+    pthread_mutex_init(&pseudocodigo_mtx, NULL);
 
     pthread_t hilo_kernel, hilo_cpu;
     
@@ -34,8 +36,6 @@ int main() {
     // Esperamos que ambos hilos terminen
     pthread_join(hilo_cpu, NULL);
     pthread_join(hilo_kernel, NULL);
-
-    prueba_logger_y_diccionario();
 
     //finalizo el modulo
     log_destroy(logger_memoria);
@@ -51,6 +51,32 @@ void* gestionar_hilo_cpu(void* arg){
     handshake_recibidos(2, cliente_CPU);
     log_info(logger_memoria, "Servidor %d conectado con el CPU %d", servidor_memoria, cliente_CPU);
 
+    while(1){
+        //CPU me manda un paquete
+
+        t_paquete_cpu* paquete = recibir_paquete_cpu(cliente_CPU);// recibo los pseudocodigos de Kernel
+        int bytes_recibidos = recv(cliente_CPU, &paquete, sizeof(t_paquete_cpu), 0);
+
+        /*Detecto si me llego un mensaje sin errores*/
+        if(bytes_recibidos <= 0){
+            log_warning(logger_memoria, "CPU desconectado");
+            break;
+        }
+
+        t_operaciones_cpu operacion = paquete-> codigo_operacion; // guardo el codigo de operacion que me manda CPU
+
+        //entro a switcher los codigos de operacion para saber que es lo que tengo que hacer (las funciones se desarrollan en el Checkpoin 3)
+        switch (operacion)
+        {
+            case ACTUALIZAR_PC:
+            break;
+        } 
+    
+    // finalizo el while eliminado el paquete
+    free(paquete);
+    }
+    
+    close(cliente_CPU);
     return NULL;
 }
 
@@ -84,19 +110,8 @@ void* gestionar_hilo_kernel(void* arg){
     case MEMORY_DUMP:
         break;    
     }
-
-    eliminar_paquete_memoria(paquete);
+    free(paquete->buffer->stream);
+    free(paquete->buffer);
+    free(paquete);
     return NULL;
-}
-
-void prueba_logger_y_diccionario() {
-    log_info(logger_memoria, "Probando logger...");
-    
-    dictionary_put(pseudocodigo, "test_pid", "CREACION_PROCESO");
-    char* instruccion = dictionary_get(pseudocodigo, "CREACION_PROCESO");
-
-    if (instruccion)
-        log_info(logger_memoria, "Instrucción test_pid: %s", instruccion);
-    else
-        log_error(logger_memoria, "No se encontró instrucción para test_pid.");
 }

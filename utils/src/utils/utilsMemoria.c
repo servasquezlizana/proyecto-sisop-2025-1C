@@ -89,6 +89,16 @@ t_paquete_kernel* recibir_paquete_kernel(int cliente_kernel){
     return paquete;
 }
 
+t_paquete_cpu* recibir_paquete_cpu(int cliente_CPU){
+
+    
+    t_paquete_cpu* paquete = malloc(sizeof(t_paquete_cpu));
+
+    recv(cliente_CPU, &paquete->codigo_operacion, sizeof(paquete->codigo_operacion), MSG_WAITALL);
+
+    return paquete;
+}
+
 
 void almacenar_pseudocodigo(int pid, char* codigo_operacion, t_dictionary* pseudocodigo) {
     t_list* lista_instrucciones = list_create();
@@ -140,9 +150,5 @@ void procesar_creacion_proceso(t_paquete_kernel* paquete, int cliente_kernel, t_
     free(pseudo_codigo);
 }
 
-void eliminar_paquete_memoria (t_paquete_kernel* paquete){
-    free(paquete->buffer);
-    free(paquete);
-}
 
 

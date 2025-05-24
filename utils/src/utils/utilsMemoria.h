@@ -49,6 +49,20 @@ typedef struct {
     t_buffer* buffer;
 } t_paquete_kernel;
 
+typedef enum{
+    ACTUALIZAR_PC,
+}t_operaciones_cpu;
+
+typedef struct {
+    t_operaciones_cpu codigo_operacion;
+    int pid;
+    int pc;
+} t_paquete_cpu;
+
+extern t_dictionary* pseudocodigo;
+extern t_log* logger_memoria;
+extern pthread_mutex_t pseudocodigo_mtx;
+
 
 config_memoria inicializarConfiguracionMemoria(void);
 int iniciarServidorMemoria(int);
@@ -57,9 +71,10 @@ void* gestionar_hilo_cpu (void*);
 void* gestionar_hilo_kernel (void*);
 void almacenar_pseudocodigo(int, char*, t_dictionary*);
 t_paquete_kernel* recibir_paquete_kernel(int);
+t_paquete_cpu* recibir_paquete_cpu(int);
 void crear_proceso(int, char*, int, t_dictionary*, t_log*);
 char* deserializar_crear_proceso(t_buffer*, int*);
 void procesar_creacion_proceso(t_paquete_kernel*, int, t_dictionary*, t_log*);
-void eliminar_paquete_memoria (t_paquete_kernel*);
 void prueba_logger_y_diccionario(void);
+char* obtener_instruccion(int, int); 
 #endif /* UTILSMEMORIA_H_ */
