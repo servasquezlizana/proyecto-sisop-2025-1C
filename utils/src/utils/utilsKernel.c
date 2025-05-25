@@ -383,12 +383,6 @@ void* planificador_corto_plazo(void* arg) {
     return NULL;
 }
 
-void enviar_a_cpu(pcb* proceso) {
-    //simulo el envio por ahora
-    log_info(logger_kernel, "[DISPATCH] Enviando proceso PID=%d a CPU", proceso->pid);
-
-}
-
 void* serializar_pcb(pcb* proceso, int* bytes) {
     *bytes = sizeof(int) * 2 + sizeof(time_t) + sizeof(int);  // pid, pc, tiempo, memoria
     void* buffer = malloc(*bytes);
@@ -418,4 +412,15 @@ void enviar_a_cpu(pcb* proceso) {
 
     free(buffer);
 }
+
+pcb* buscar_y_remover_de_exec(int pid) {
+    for (int i = 0; i < list_size(cola_exec); i++) {
+        pcb* p = list_get(cola_exec, i);
+        if (p->pid == pid) {
+            return list_remove(cola_exec, i);
+        }
+    }
+    return NULL;
+}
+
 

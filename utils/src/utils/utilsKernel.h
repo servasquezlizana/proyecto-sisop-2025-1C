@@ -63,12 +63,16 @@ extern t_list* cola_suspended_blocked; // bloqueados y suspendidos
 // Mutex para proteger cada cola
 extern pthread_mutex_t mutex_cola_new;
 extern pthread_mutex_t mutex_cola_ready;
+extern pthread_mutex_t mutex_cola_exec;
+extern pthread_mutex_t mutex_cola_blocked;
 extern pthread_mutex_t mutex_cola_suspended_ready;
 
 // Semaforo para avisar al planificador de largo plazo
 extern sem_t sem_procesos_en_new_o_suspended_ready;
 
 extern int cliente_cpu_dispatch;
+
+extern int cliente_io_global;
 
 
 void iniciar_parametros_globales();
@@ -97,6 +101,8 @@ bool memoria_disponible(int memoria_requerida);
 void* planificador_largo_plazo(void* arg);
 void* planificador_corto_plazo(void* arg);
 void enviar_a_cpu(pcb* proceso);
+pcb* buscar_y_remover_de_exec(int pid);
+
 
 
 

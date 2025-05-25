@@ -23,6 +23,10 @@ pthread_mutex_t mutex_cola_suspended_ready = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutex_cola_exec = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutex_cola_blocked = PTHREAD_MUTEX_INITIALIZER;
 
+int cliente_cpu_dispatch = -1;
+int cliente_io_global = -1;
+
+
 int main() {
     config_kernel config = cargar_config_kernel();
 
