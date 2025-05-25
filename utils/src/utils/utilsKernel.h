@@ -68,6 +68,8 @@ extern pthread_mutex_t mutex_cola_suspended_ready;
 // Semaforo para avisar al planificador de largo plazo
 extern sem_t sem_procesos_en_new_o_suspended_ready;
 
+extern int cliente_cpu_dispatch;
+
 
 void iniciar_parametros_globales();
 void servidor_dispatch();
@@ -93,6 +95,8 @@ void destruir_semaforos();
 void mover_proceso(t_list* origen, t_list* destino, pcb* proceso, estado_proceso nuevo_estado);
 bool memoria_disponible(int memoria_requerida);
 void* planificador_largo_plazo(void* arg);
+void* planificador_corto_plazo(void* arg);
+void enviar_a_cpu(pcb* proceso);
 
 
 

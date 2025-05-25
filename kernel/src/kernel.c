@@ -1,9 +1,12 @@
 #include <stdio.h>
 #include <utils/utilsKernel.h>
 
+// Globales
+
 t_log* logger_kernel;
 t_config* config;
 
+// Colas de planificación
 t_list* cola_new;
 t_list* cola_ready;
 t_list* cola_exec;
@@ -12,11 +15,13 @@ t_list* cola_suspended_ready;
 t_list* cola_suspended_blocked;
 t_list* cola_exit;
 
+// Semáforos y mutex
 sem_t sem_procesos_en_new_o_suspended_ready;
-
 pthread_mutex_t mutex_cola_new = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutex_cola_ready = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutex_cola_suspended_ready = PTHREAD_MUTEX_INITIALIZER;
+pthread_mutex_t mutex_cola_exec = PTHREAD_MUTEX_INITIALIZER;
+pthread_mutex_t mutex_cola_blocked = PTHREAD_MUTEX_INITIALIZER;
 
 int main() {
     config_kernel config = cargar_config_kernel();
@@ -33,7 +38,6 @@ int main() {
 
     // Handshake: soy Kernel (1)
     enviarHandshake(3, 1, conexion_memoria);
-    //enviar_handshake(conexion_memoria, 1);
     log_info(logger_kernel, "Conectado exitosamente a Memoria por socket %d", conexion_memoria);
 
     // Servidores para CPU DISPATCH e INTERRUPT
@@ -41,8 +45,7 @@ int main() {
     int server_interrupt = iniciar_servidor(NULL,config.PUERTO_KERNEL_INTERRUPT, logger_kernel, "INTERRUPT");
     int server_io = iniciar_servidor(NULL,config.PUERTO_IO , logger_kernel, "IO");
 
-
-    log_info(logger_kernel, "Kernel escuchando en DISPATCH (puerto %s) y INTERRUPT (puerto %s)", config.PUERTO_KERNEL_DISPATCH, config.PUERTO_KERNEL_INTERRUPT);
+    log_info(logger_kernel, "Kernel escuchando en DISPATCH (puerto %s), INTERRUPT (puerto %s) y IO (puerto %s)", config.PUERTO_KERNEL_DISPATCH, config.PUERTO_KERNEL_INTERRUPT, config.PUERTO_IO);
 
     pthread_t hilo_dispatch, hilo_interrupt, hilo_io;
 
@@ -50,15 +53,18 @@ int main() {
     pthread_create(&hilo_interrupt, NULL, atender_interrupt, (void*)&server_interrupt);
     pthread_create(&hilo_io, NULL, atender_io, (void*)&server_io);
 
-
     inicializar_colas_planificacion(); // crea las listas y estructuras necesarias
     inicializar_colas_mutex_planificacion();
 
-    sem_init(&sem_procesos_en_new_o_suspended_ready, 0, 0); // Inicializo el semaforo en 0, ya que no hay procesos inicialmente para planificar
+    sem_init(&sem_procesos_en_new_o_suspended_ready, 0, 0); // Inicializo el semáforo en 0, ya que no hay procesos inicialmente para planificar
 
     // Crear hilo del planificador de largo plazo
     pthread_t hilo_largo_plazo;
     pthread_create(&hilo_largo_plazo, NULL, planificador_largo_plazo, (void*)&config);
+
+    // Crear hilo del planificador de corto plazo
+    pthread_t hilo_corto_plazo;
+    pthread_create(&hilo_corto_plazo, NULL, planificador_corto_plazo, NULL);
 
     // ===============================
     // Crear procesos de prueba en NEW
@@ -102,12 +108,11 @@ int main() {
     }
     pthread_mutex_unlock(&mutex_cola_ready);
 
-
-
     pthread_join(hilo_dispatch, NULL);
     pthread_join(hilo_interrupt, NULL);
     pthread_join(hilo_io, NULL);
     pthread_join(hilo_largo_plazo, NULL);
+    pthread_join(hilo_corto_plazo, NULL);
 
     destruir_colas_planificacion();
     destruir_colas_mutex_planificacion();

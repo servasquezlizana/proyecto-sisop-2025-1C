@@ -20,15 +20,38 @@ config_kernel cargar_config_kernel(){
 
 void* atender_dispatch(void* ptr_socket){
     int server_dispatch = *(int*)ptr_socket;
-    int cliente_cpu_dispatch = esperar_cliente(server_dispatch, logger_kernel);
+    cliente_cpu_dispatch = esperar_cliente(server_dispatch, logger_kernel);
 
     recibirHandshake(2, 1, cliente_cpu_dispatch);
-    //handshake_recibidos(2, cliente_cpu_dispatch);  // CPU
-    //enviar_handshake(cliente_cpu_dispatch, 1);
     log_info(logger_kernel, "Conexión recibida en DISPATCH de CPU: socket %d", cliente_cpu_dispatch);
+
+    while (1) {
+        int pid;
+        int motivo;
+
+        int bytes = recv(cliente_cpu_dispatch, &pid, sizeof(int), MSG_WAITALL);
+        if (bytes <= 0) break;
+        recv(cliente_cpu_dispatch, &motivo, sizeof(int), MSG_WAITALL);
+
+        // Simular el manejo
+        if (motivo == 0) { // 0: EXIT
+            pthread_mutex_lock(&mutex_cola_exec);
+            pcb* proceso = buscar_y_remover_de_exec(pid);
+            pthread_mutex_unlock(&mutex_cola_exec);
+
+            cambiar_estado(proceso, EXIT);
+            log_info(logger_kernel, "## (%d) Finalizó y pasó a EXIT", pid);
+        } else if (motivo == 1) { // 1: IO
+            // reenviar al módulo IO
+            int tiempo = 3;
+            send(cliente_io_global, &pid, sizeof(int), 0);
+            send(cliente_io_global, &tiempo, sizeof(int), 0);
+        }
+    }
 
     return NULL;
 }
+
 
 void* atender_interrupt(void* ptr_socket){
     int server_interrupt = *(int*)ptr_socket;
@@ -46,13 +69,51 @@ void* atender_io(void* ptr_socket) {
     int server_io = *(int*)ptr_socket;
     int cliente_io = esperar_cliente(server_io, logger_kernel);
     recibirHandshake(4, 1, cliente_io);
-
-   // handshake_recibidos(4, cliente_io);  // IO
-    //enviar_handshake(cliente_io, 1);
     log_info(logger_kernel, "Conexión recibida de IO: socket %d", cliente_io);
 
+    while (1) {
+        int pid;
+        int tiempo_bloqueo;
+
+        int bytes = recv(cliente_io, &pid, sizeof(int), 0);
+        if (bytes <= 0) break;
+        recv(cliente_io, &tiempo_bloqueo, sizeof(int), 0);
+
+        log_info(logger_kernel, "## (%d) Bloqueado por IO %d seg", pid, tiempo_bloqueo);
+
+        // Buscar el proceso en EXEC y pasarlo a BLOCKED
+        pthread_mutex_lock(&mutex_cola_exec);
+        pcb* proceso = NULL;
+        for (int i = 0; i < list_size(cola_exec); i++) {
+            pcb* p = list_get(cola_exec, i);
+            if (p->pid == pid) {
+                proceso = p;
+                list_remove(cola_exec, i);
+                break;
+            }
+        }
+        pthread_mutex_unlock(&mutex_cola_exec);
+
+        if (proceso != NULL) {
+            cambiar_estado(proceso, BLOCKED);
+
+            pthread_mutex_lock(&mutex_cola_blocked);
+            list_add(cola_blocked, proceso);
+            pthread_mutex_unlock(&mutex_cola_blocked);
+
+            sleep(tiempo_bloqueo);
+
+            // Al finalizar IO, va a READY
+            pthread_mutex_lock(&mutex_cola_ready);
+            mover_proceso(NULL, cola_ready, proceso, READY);
+            pthread_mutex_unlock(&mutex_cola_ready);
+
+            log_info(logger_kernel, "## (%d) IO finalizado, vuelve a READY", pid);
+        }
+    }
     return NULL;
 }
+
 
 // Envía el código de handshake (como int)
 void enviar_handshake(int socket, int codigo_modulo) {
@@ -111,7 +172,7 @@ void cambiar_estado(pcb* pcb, estado_proceso nuevo_estado) {
     time_t ahora = time(NULL);
     time_t duracion = ahora - pcb->tiempo_inicio_estado;
     pcb->mt[pcb->estado_actual] += duracion;
-    printf(" Cambio de estado del proceso PID %d: %s → %s\n", pcb->pid, estado_to_string(pcb->estado_actual), estado_to_string(nuevo_estado));
+    log_info(logger_kernel, "## (%d) Estado: %s → %s", pcb->pid, estado_to_string(pcb->estado_actual), estado_to_string(nuevo_estado));
     pcb->estado_actual = nuevo_estado;
     pcb->tiempo_inicio_estado = ahora;
     pcb->me[nuevo_estado]++;
@@ -300,3 +361,61 @@ void* planificador_largo_plazo(void* arg) {
     }
     return NULL;
 }
+
+void* planificador_corto_plazo(void* arg) {
+    while (1) {
+        pthread_mutex_lock(&mutex_cola_ready);
+        if (!list_is_empty(cola_ready)) {
+            pcb* p = list_remove(cola_ready, 0);
+            pthread_mutex_unlock(&mutex_cola_ready);
+
+            pthread_mutex_lock(&mutex_cola_exec);
+            list_add(cola_exec, p);
+            cambiar_estado(p, EXEC);
+            pthread_mutex_unlock(&mutex_cola_exec);
+
+            enviar_a_cpu(p);
+        } else {
+            pthread_mutex_unlock(&mutex_cola_ready);
+            sleep(1); // evitar busy waiting
+        }
+    }
+    return NULL;
+}
+
+void enviar_a_cpu(pcb* proceso) {
+    //simulo el envio por ahora
+    log_info(logger_kernel, "[DISPATCH] Enviando proceso PID=%d a CPU", proceso->pid);
+
+}
+
+void* serializar_pcb(pcb* proceso, int* bytes) {
+    *bytes = sizeof(int) * 2 + sizeof(time_t) + sizeof(int);  // pid, pc, tiempo, memoria
+    void* buffer = malloc(*bytes);
+    int offset = 0;
+
+    memcpy(buffer + offset, &proceso->pid, sizeof(int));
+    offset += sizeof(int);
+
+    memcpy(buffer + offset, &proceso->pc, sizeof(int));
+    offset += sizeof(int);
+
+    memcpy(buffer + offset, &proceso->tiempo_inicio_estado, sizeof(time_t));
+    offset += sizeof(time_t);
+
+    memcpy(buffer + offset, &proceso->memoria_requerida, sizeof(int));
+    offset += sizeof(int);
+
+    return buffer;
+}
+
+void enviar_a_cpu(pcb* proceso) {
+    int size;
+    void* buffer = serializar_pcb(proceso, &size);
+
+    send(cliente_cpu_dispatch, buffer, size, 0);
+    log_info(logger_kernel, "[DISPATCH] Enviado PCB PID=%d a CPU", proceso->pid);
+
+    free(buffer);
+}
+
