@@ -4,15 +4,27 @@
 t_dictionary* pseudocodigo;
 t_log* logger_memoria;
 pthread_mutex_t pseudocodigo_mtx;
-
+config_memoria config_data_memoria;
 
 int main() {
     // Inicializo config, logger y conexiones
-    config_memoria config_data_memoria = inicializarConfiguracionMemoria();
+    config_data_memoria = inicializarConfiguracionMemoria();
 
     // genero el archivo logger
     t_log_level log_level = log_level_from_string(config_data_memoria.LOG_LEVEL);
     logger_memoria = log_create("memoria.log", "memoria", 0, log_level);
+
+    inicializar_estructuras_memoria();
+
+    //Creo el archivo de swap si no existe
+    FILE* archivo_swap = fopen("swapfile.bin", "ab+");
+    if (!archivo_swap) {
+        log_error(logger_memoria, "No se pudo crear swapfile.bin");
+        exit(1);
+    }
+    fclose(archivo_swap);
+    log_info(logger_memoria, "swapfile.bin verificado o creado correctamente");
+
 
     int servidor_memoria_K = iniciarServidorMemoria(config_data_memoria.PUERTO_ESCUCHA);
     int servidor_memoria_CPU = iniciarServidorMemoria(config_data_memoria.PUERTO_ESCUCHA);
@@ -54,8 +66,8 @@ void* gestionar_hilo_cpu(void* arg){
     while(1){
         //CPU me manda un paquete
 
-        t_paquete_cpu* paquete = recibir_paquete_cpu(cliente_CPU);// recibo los pseudocodigos de Kernel
-        int bytes_recibidos = recv(cliente_CPU, &paquete, sizeof(t_paquete_cpu), 0);
+        t_paquete_CPU* paquete = recibir_paquete_cpu(cliente_CPU);// recibo los pseudocodigos de Kernel
+        int bytes_recibidos = recv(cliente_CPU, &paquete, sizeof(t_paquete_CPU), 0);
 
         /*Detecto si me llego un mensaje sin errores*/
         if(bytes_recibidos <= 0){
@@ -68,11 +80,33 @@ void* gestionar_hilo_cpu(void* arg){
         //entro a switcher los codigos de operacion para saber que es lo que tengo que hacer (las funciones se desarrollan en el Checkpoin 3)
         switch (operacion)
         {
+            case P_INSTRUCCION:
+            enviar_instruccion(cliente_CPU, paquete, logger_memoria);
+            break;
+
             case ACTUALIZAR_PC:
             break;
+
+            case R_MEM:
+            break;
+
+            case W_MEM:
+            break;
+
+            case PAG_COMPLETA:
+            break;
+
+            case MARCO:
+            break;
+
+            case ACTUALIZAR_MEM:
+            break;
+
         } 
     
     // finalizo el while eliminado el paquete
+    free(paquete->buffer->stream);
+    free(paquete->buffer);
     free(paquete);
     }
     
