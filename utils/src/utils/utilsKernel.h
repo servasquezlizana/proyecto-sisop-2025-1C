@@ -19,9 +19,6 @@
 
 // Declaraciones de variables globales
 extern t_log* logger_kernel;
-extern t_config* config;
-
-
 typedef struct {
     char* IP_MEMORIA;
     char* PUERTO_MEMORIA;
@@ -31,7 +28,12 @@ typedef struct {
     char* PUERTO_IO;
     char* LOG_LEVEL;
     char* ALGORITMO_INGRESO_A_READY;
+    char* ALGORITMO_CORTO_PLAZO;
+    double ESTIMACION_INICIAL;
+    double ALPHA;
 } config_kernel;
+
+extern config_kernel config_kernel_global;
 
 // Estados de los procesos
 typedef enum {
@@ -47,7 +49,8 @@ typedef struct {
     time_t tiempo_inicio_estado;
     estado_proceso estado_actual;
     int memoria_requerida;
-    //double estimacion_rafaga; // para SJF
+    double estimacion_anterior;
+    double ultima_rafaga_real;
 } pcb;
 
 //usamos listas para los planificadores
@@ -70,9 +73,13 @@ extern pthread_mutex_t mutex_cola_suspended_ready;
 // Semaforo para avisar al planificador de largo plazo
 extern sem_t sem_procesos_en_new_o_suspended_ready;
 
+extern sem_t sem_procesos_en_ready;
+
 extern int cliente_cpu_dispatch;
 
 extern int cliente_io_global;
+
+
 
 
 void iniciar_parametros_globales();
@@ -102,6 +109,7 @@ void* planificador_largo_plazo(void* arg);
 void* planificador_corto_plazo(void* arg);
 void enviar_a_cpu(pcb* proceso);
 pcb* buscar_y_remover_de_exec(int pid);
+double estimar_rafaga(pcb* proceso);
 
 
 
