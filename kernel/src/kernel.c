@@ -17,6 +17,7 @@ t_list* cola_exit;
 
 // Semáforos y mutex
 sem_t sem_procesos_en_new_o_suspended_ready;
+sem_t sem_procesos_en_ready;
 pthread_mutex_t mutex_cola_new = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutex_cola_ready = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutex_cola_suspended_ready = PTHREAD_MUTEX_INITIALIZER;
@@ -28,13 +29,13 @@ int cliente_io_global = -1;
 
 
 int main() {
-    config_kernel config = cargar_config_kernel();
+    cargar_config_kernel(); // Inicializa config_kernel_global
 
-    t_log_level log_level = log_level_from_string(config.LOG_LEVEL);
+    t_log_level log_level = log_level_from_string(config_kernel_global.LOG_LEVEL);
     logger_kernel = log_create("kernel.log", "KERNEL", 1, log_level);
 
     // Conexión cliente a Memoria
-    int conexion_memoria = crear_conexion(config.IP_MEMORIA, config.PUERTO_MEMORIA, logger_kernel, NULL);
+    int conexion_memoria = crear_conexion(config_kernel_global.IP_MEMORIA, config_kernel_global.PUERTO_MEMORIA, logger_kernel, NULL);
     if (conexion_memoria == -1) {
         log_error(logger_kernel, "Error al conectar con Memoria");
         return 1;
@@ -45,11 +46,14 @@ int main() {
     log_info(logger_kernel, "Conectado exitosamente a Memoria por socket %d", conexion_memoria);
 
     // Servidores para CPU DISPATCH e INTERRUPT
-    int server_dispatch = iniciar_servidor(NULL, config.PUERTO_KERNEL_DISPATCH, logger_kernel, "DISPATCH");
-    int server_interrupt = iniciar_servidor(NULL,config.PUERTO_KERNEL_INTERRUPT, logger_kernel, "INTERRUPT");
-    int server_io = iniciar_servidor(NULL,config.PUERTO_IO , logger_kernel, "IO");
+    int server_dispatch = iniciar_servidor(NULL, config_kernel_global.PUERTO_KERNEL_DISPATCH, logger_kernel, "DISPATCH");
+    int server_interrupt = iniciar_servidor(NULL, config_kernel_global.PUERTO_KERNEL_INTERRUPT, logger_kernel, "INTERRUPT");
+    int server_io = iniciar_servidor(NULL, config_kernel_global.PUERTO_IO, logger_kernel, "IO");
 
-    log_info(logger_kernel, "Kernel escuchando en DISPATCH (puerto %s), INTERRUPT (puerto %s) y IO (puerto %s)", config.PUERTO_KERNEL_DISPATCH, config.PUERTO_KERNEL_INTERRUPT, config.PUERTO_IO);
+    log_info(logger_kernel, "Kernel escuchando en DISPATCH (puerto %s), INTERRUPT (puerto %s) y IO (puerto %s)",
+        config_kernel_global.PUERTO_KERNEL_DISPATCH,
+        config_kernel_global.PUERTO_KERNEL_INTERRUPT,
+        config_kernel_global.PUERTO_IO);
 
     pthread_t hilo_dispatch, hilo_interrupt, hilo_io;
 
@@ -61,10 +65,11 @@ int main() {
     inicializar_colas_mutex_planificacion();
 
     sem_init(&sem_procesos_en_new_o_suspended_ready, 0, 0); // Inicializo el semáforo en 0, ya que no hay procesos inicialmente para planificar
-
+    sem_init(&sem_procesos_en_ready, 0, 0);
+    
     // Crear hilo del planificador de largo plazo
     pthread_t hilo_largo_plazo;
-    pthread_create(&hilo_largo_plazo, NULL, planificador_largo_plazo, (void*)&config);
+    pthread_create(&hilo_largo_plazo, NULL, planificador_largo_plazo, (void*)&config_kernel_global);
 
     // Crear hilo del planificador de corto plazo
     pthread_t hilo_corto_plazo;
