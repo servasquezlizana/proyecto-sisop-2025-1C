@@ -1,5 +1,9 @@
 #include "utilsMemoria.h"
 
+pthread_mutex_t tabla_mxt;
+pthread_mutex_t id_tabla_mxt;
+t_dictionary* procesos_en_memoria;  
+int contador_id_tabla;
 
 config_memoria inicializarConfiguracionMemoria(){
     // creo el config
@@ -17,6 +21,7 @@ config_memoria inicializarConfiguracionMemoria(){
     config_data_memoria.RETARDO_SWAP = config_get_int_value(memoria_config, "RETARDO_SWAP");
     config_data_memoria.LOG_LEVEL = strdup(config_get_string_value(memoria_config, "LOG_LEVEL"));
     config_data_memoria.DUMP_PATH = strdup(config_get_string_value(memoria_config, "DUMP_PATH"));
+    config_data_memoria.PATH_INSTRUCCIONES = strdup(config_get_string_value(memoria_config, "PATH_INSTRUCCIONES"));
     
     config_destroy(memoria_config);
 
@@ -89,11 +94,12 @@ t_paquete_kernel* recibir_paquete_kernel(int cliente_kernel){
     return paquete;
 }
 
-t_paquete_cpu* recibir_paquete_cpu(int cliente_CPU){
+t_paquete_CPU* recibir_paquete_cpu(int cliente_CPU){
 
     
-    t_paquete_cpu* paquete = malloc(sizeof(t_paquete_cpu));
-
+    t_paquete_CPU* paquete = malloc(sizeof(t_paquete_CPU));
+    paquete->buffer = malloc(sizeof(t_buffer));
+    
     recv(cliente_CPU, &paquete->codigo_operacion, sizeof(paquete->codigo_operacion), MSG_WAITALL);
 
     return paquete;
@@ -116,6 +122,11 @@ void almacenar_pseudocodigo(int pid, char* codigo_operacion, t_dictionary* pseud
 void crear_proceso(int pid, char* codigo_operacion, int cliente, t_dictionary* pseudocodigo, t_log* logger_memoria) {
     almacenar_pseudocodigo(pid, codigo_operacion, pseudocodigo);
 
+    t_nivel_tabla* tabla_raiz = crear_tabla_nivel(0);//Creo las tablas de manera dinamica desde el nivel 0
+
+    Proceso* nuevo_proceso = malloc(sizeof(Proceso));
+    nuevo_proceso-> pid = pid;
+    nuevo_proceso ->tabla_paginas = tabla_raiz;
     // Log obligatorio
     log_info(logger_memoria, "## PID: %d - Proceso Creado - Mock de Memoria", pid);
 
@@ -145,10 +156,236 @@ char* deserializar_crear_proceso(t_buffer* buffer, int* pid) {
 void procesar_creacion_proceso(t_paquete_kernel* paquete, int cliente_kernel, t_dictionary* pseudocodigo, t_log* logger_memoria) {
     int pid;
     char* pseudo_codigo = deserializar_crear_proceso(paquete->buffer, &pid);
-
     crear_proceso(pid, pseudo_codigo, cliente_kernel, pseudocodigo, logger_memoria);
     free(pseudo_codigo);
 }
 
+int generar_id_tabla(){
+    pthread_mutex_lock(&id_tabla_mxt);
+    int nuevo_id = contador_id_tabla;
+    contador_id_tabla ++;
+    pthread_mutex_unlock(&id_tabla_mxt);
+    return nuevo_id;
+}
 
+// Crea una tabla de páginas multinivel desde nivel_actual hasta el final
+// Devuelve un puntero a t_nivel_tabla que puede tener subtablas o páginas
 
+t_nivel_tabla* crear_tabla_nivel(int nivel_actual) {
+    t_nivel_tabla* tabla = malloc(sizeof(t_nivel_tabla));
+    tabla->id_tabla = generar_id_tabla();
+    tabla->nivel = nivel_actual;
+    tabla->entradas = list_create();
+
+    for (int i = 0; i < config_data_memoria.ENTRADAS_POR_TABLA; i++) {
+        if (nivel_actual == config_data_memoria.CANTIDAD_NIVELES- 1) {
+            // Nivel más bajo antes del offset: agregar páginas
+            t_entrada_pagina* entrada = malloc(sizeof(t_entrada_pagina));
+            entrada->nro_pagina = i;
+            entrada->presente = 0;
+            entrada->marco = -1;
+            entrada->uso = 0;
+            entrada->modificado = 0;
+            list_add(tabla->entradas, entrada);
+        } else {
+            // Nivel intermedio: agregar otra subtabla
+            t_nivel_tabla* subtabla = crear_tabla_nivel(nivel_actual + 1);
+            list_add(tabla->entradas, subtabla);
+        }
+    }
+
+    return tabla;
+}
+
+void deserializar_buffer(int cliente, t_paquete_CPU* paquete, int* pid, int* tid, int* pc){
+
+    recv(cliente, &(paquete->buffer->size), sizeof(int), MSG_WAITALL);
+
+    paquete->buffer->stream = malloc(paquete->buffer->size);
+
+    recv(cliente, paquete->buffer->stream, paquete->buffer->size, MSG_WAITALL);
+
+    int desplazamiento = 0;
+
+    memcpy(pid, paquete->buffer->stream + desplazamiento, sizeof(int)); // primero recibo pid
+    desplazamiento += sizeof(int);
+
+    memcpy(tid, paquete->buffer->stream + desplazamiento, sizeof(int)); // segundo recibo tid
+    desplazamiento += sizeof(int);
+
+    memcpy(pc, paquete->buffer->stream + desplazamiento, sizeof(uint32_t)); // tercero recibo pc
+}
+
+void enviar_instruccion(int cliente_CPU, t_paquete_CPU* paquete, t_log* logger_memoria){
+    int pid, tid, pc;
+
+    //Recibo el PC y el tid-pid del proceso
+    deserializar_buffer(cliente_CPU, paquete, &pid, &tid, &pc);
+    //Busco el pseudocodigo asociado al tid
+
+    char* pid_tid_char = string_new();
+    char* pid_c = string_itoa(pid);
+    char* tid_c = string_itoa(tid);
+
+    string_append(&pid_tid_char, pid_c);
+    string_append(&pid_tid_char, "-");
+    string_append(&pid_tid_char, tid_c);
+
+    pthread_mutex_lock(&pseudocodigo_mtx);
+        char* pseudocodigo_agregar = dictionary_get(pseudocodigo, pid_tid_char);
+    pthread_mutex_unlock(&pseudocodigo_mtx);
+
+    //Busco la linea solicitada del pseudocodigo
+
+    char* path = string_new();
+
+    string_append(&path, config_data_memoria.PATH_INSTRUCCIONES);
+    string_append(&path, pseudocodigo_agregar);
+
+    char* instruccion_a_enviar = buscar_instruccion_por_pc(path, pc);
+
+    //logger_memoria OBLIGATORIO
+
+    log_info(logger_memoria, "## Obtener instrucción - (PID:TID) - (%d:%d) - Instrucción: %s", pid, tid, instruccion_a_enviar);
+
+    //envio la instruccion a CPU
+
+    enviar_paquete_instruccion(cliente_CPU, instruccion_a_enviar, logger_memoria, config_data_memoria.RETARDO_MEMORIA);
+
+    free(instruccion_a_enviar);
+    free(path);
+    free(pid_c);
+    free(tid_c);
+}
+
+char* buscar_instruccion_por_pc(char* filename, int pc) {
+    FILE *archivo = fopen(filename, "r");
+    if (archivo == NULL) {
+        printf("Error al abrir el archivo.\n");
+        return NULL;
+    }
+
+    char linea[100];
+    int contadorLinea = 0;  // Empieza desde 0
+
+    while (fgets(linea, sizeof(linea), archivo) != NULL) {
+        if (contadorLinea == pc) {
+            fclose(archivo);
+            linea[strcspn(linea, "\n")] = '\0'; // Quitar salto de línea
+
+            char *instruccion = malloc(strlen(linea) + 1);
+            if (instruccion != NULL) {
+                strcpy(instruccion, linea);
+            }
+            return instruccion;
+        }
+        contadorLinea++;
+    }
+
+    printf("No se encontró la instrucción en el PC %d.\n", pc);
+    fclose(archivo);
+    return NULL;
+}
+
+void enviar_paquete_instruccion(int cliente, char* instruccion_a_enviar, t_log* logger_memoria, int retardo_time) {
+    // Calcular longitud de la instrucción
+    int longInstruccion = strlen(instruccion_a_enviar);  // No incluye '\0'
+
+    // Reservar estructura del paquete
+    t_paquete_CPU* paquete = malloc(sizeof(t_paquete_CPU));
+    paquete->buffer = malloc(sizeof(t_buffer));
+    paquete->codigo_operacion = P_INSTRUCCION;
+
+    // Calcular el tamaño del buffer
+    // Buffer tendrá: [longInstruccion (int)][cadena de instrucción]
+    paquete->buffer->size = sizeof(int) + longInstruccion;
+    paquete->buffer->stream = malloc(paquete->buffer->size);
+
+    int desplazamiento = 0;
+
+    // Copiamos la longitud de la instrucción (4 bytes)
+    memcpy(paquete->buffer->stream + desplazamiento, &longInstruccion, sizeof(int));
+    desplazamiento += sizeof(int);
+
+    // Copiamos la cadena de la instrucción (sin '\0')
+    memcpy(paquete->buffer->stream + desplazamiento, instruccion_a_enviar, longInstruccion);
+
+    // Total: [OP_CODE (4)] [TAM_BUFFER (4)] [longInstruccion (4)] [cadena]
+    int tamanio_total = sizeof(int) + sizeof(int) + paquete->buffer->size;
+    void* stream_a_enviar = malloc(tamanio_total);
+
+    int desplazamiento2 = 0;
+
+    // Copiar código de operación (ej. P_INSTRUCCION)
+    memcpy(stream_a_enviar + desplazamiento2, &(paquete->codigo_operacion), sizeof(int));
+    desplazamiento2 += sizeof(int);
+
+    // Copiar tamaño del buffer (4 bytes)
+    memcpy(stream_a_enviar + desplazamiento2, &(paquete->buffer->size), sizeof(int));
+    desplazamiento2 += sizeof(int);
+
+    // Copiar el buffer completo [longInstruccion][cadena]
+    memcpy(stream_a_enviar + desplazamiento2, paquete->buffer->stream, paquete->buffer->size);
+
+    // Aplicar retardo si está configurado (simula acceso a memoria)
+    retardo(retardo_time);
+
+    // Enviar paquete por socket
+    send(cliente, stream_a_enviar, tamanio_total, 0);
+
+    // Liberar toda la memoria usada
+    free(stream_a_enviar);
+    free(paquete->buffer->stream);
+    free(paquete->buffer);
+    free(paquete);
+}
+
+void retardo(int retardo_time){
+    usleep(retardo_time * 1000);
+}
+
+void liberar_tabla_nivel(t_nivel_tabla* tabla) {
+    if (!tabla) return;
+
+    if (tabla->nivel == config_data_memoria.CANTIDAD_NIVELES - 1) {
+        // Entradas de página
+        for (int i = 0; i < list_size(tabla->entradas); i++) {
+            t_entrada_pagina* pagina = list_get(tabla->entradas, i);
+            free(pagina);
+        }
+    } else {
+        // Subtablas
+        for (int i = 0; i < list_size(tabla->entradas); i++) {
+            t_nivel_tabla* subtabla = list_get(tabla->entradas, i);
+            liberar_tabla_nivel(subtabla);
+        }
+    }
+
+    list_destroy(tabla->entradas);
+    free(tabla);
+}
+
+void eliminar_tabla_paginas(int pid) {
+    // Convertir PID a string
+    char* pid_str = string_itoa(pid);
+
+    // Buscar y quitar el proceso del diccionario
+    pthread_mutex_lock(&tabla_mxt);
+    Proceso* proceso = dictionary_remove(procesos_en_memoria, pid_str);
+    pthread_mutex_unlock(&tabla_mxt);
+    free(pid_str);
+
+    // Validar existencia
+    if (proceso == NULL) {
+        log_error(logger_memoria, "No se encontró el proceso PID %d en memoria", pid);
+        return;
+    }
+
+    // Liberar la tabla de páginas recursivamente
+    liberar_tabla_nivel(proceso->tabla_paginas);
+
+    // Liberar la estructura del proceso
+    free(proceso);
+
+    log_info(logger_memoria, "Estructura de paginación liberada para el proceso PID %d", pid);
+}
