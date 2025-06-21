@@ -14,6 +14,18 @@ int main() {
     t_log_level log_level = log_level_from_string(config_data_memoria.LOG_LEVEL);
     logger_memoria = log_create("memoria.log", "memoria", 0, log_level);
 
+    inicializar_estructuras_memoria();
+
+    //Creo el archivo de swap si no existe
+    FILE* archivo_swap = fopen("swapfile.bin", "ab+");
+    if (!archivo_swap) {
+        log_error(logger_memoria, "No se pudo crear swapfile.bin");
+        exit(1);
+    }
+    fclose(archivo_swap);
+    log_info(logger_memoria, "swapfile.bin verificado o creado correctamente");
+
+
     int servidor_memoria_K = iniciarServidorMemoria(config_data_memoria.PUERTO_ESCUCHA);
     int servidor_memoria_CPU = iniciarServidorMemoria(config_data_memoria.PUERTO_ESCUCHA);
 

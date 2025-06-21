@@ -4,6 +4,9 @@ pthread_mutex_t tabla_mxt;
 pthread_mutex_t id_tabla_mxt;
 t_dictionary* procesos_en_memoria;  
 int contador_id_tabla;
+t_dictionary *marcos_por_pid;     // Diccionario PID → lista de marcos asignados
+bool* marcos_libres; // Bitmap de marcos
+int total_marcos;
 
 config_memoria inicializarConfiguracionMemoria(){
     // creo el config
@@ -213,7 +216,7 @@ void deserializar_buffer(int cliente, t_paquete_CPU* paquete, int* pid, int* tid
     memcpy(tid, paquete->buffer->stream + desplazamiento, sizeof(int)); // segundo recibo tid
     desplazamiento += sizeof(int);
 
-    memcpy(pc, paquete->buffer->stream + desplazamiento, sizeof(uint32_t)); // tercero recibo pc
+    memcpy(pc, paquete->buffer->stream + desplazamiento, sizeof(int)); // tercero recibo pc
 }
 
 void enviar_instruccion(int cliente_CPU, t_paquete_CPU* paquete, t_log* logger_memoria){
@@ -388,4 +391,193 @@ void eliminar_tabla_paginas(int pid) {
     free(proceso);
 
     log_info(logger_memoria, "Estructura de paginación liberada para el proceso PID %d", pid);
+}
+
+// Inicializa el proceso: le asigna marcos en memoria
+void inicializar_proceso(int pid, int tamanio) {
+    log_info(logger_memoria, "Inicializando proceso PID %d con tamaño %d bytes", pid, tamanio);
+    int paginas_necesarias = (tamanio + config_data_memoria.TAM_PAGINA - 1) / config_data_memoria.TAM_PAGINA;
+
+    int disponibles = 0;
+    for (int i = 0; i < (config_data_memoria.TAM_MEMORIA / config_data_memoria.TAM_PAGINA); i++)
+        if (marcos_libres[i]) disponibles++;
+
+    if (disponibles < paginas_necesarias) {
+        log_warning(logger_memoria, "No hay marcos suficientes para PID %d (%d necesarios, %d libres)", pid, paginas_necesarias, disponibles);
+        return;
+    }
+
+    t_list* lista_marcos = list_create();
+    int asignados = 0;
+    for (int i = 0; i < (config_data_memoria.TAM_MEMORIA / config_data_memoria.TAM_PAGINA) && asignados < paginas_necesarias; i++) {
+        if (marcos_libres[i]) {
+            marcos_libres[i] = false;
+            int* marco = malloc(sizeof(int));
+            *marco = i;
+            list_add(lista_marcos, marco);
+            log_info(logger_memoria, "PID %d: se asignó marco %d", pid, i);
+            asignados++;
+        }
+    }
+
+    char* clave = string_itoa(pid);
+    dictionary_put(marcos_por_pid, clave, lista_marcos);
+    free(clave);
+    log_info(logger_memoria, "PID %d inicializado con %d páginas", pid, paginas_necesarias);
+}
+
+/// Suspende un proceso: guarda sus páginas en swap y libera sus marcos
+void suspender_proceso(int pid) {
+    // Convertimos el PID a string para usarlo como clave del diccionario
+    char* clave_pid = string_itoa(pid);  // 📌 porque los diccionarios de commons usan claves string
+
+    // 1Obtenemos la lista de marcos asignados al proceso
+    t_list* lista_marcos = dictionary_get(marcos_por_pid, clave_pid);  // 📦 buscamos marcos del proceso
+    if (lista_marcos == NULL) {
+        log_warning(logger_memoria, "PID %d no tiene marcos asignados", pid);  // ⚠️ por si ya fue eliminado
+        free(clave_pid);
+        return;
+    }
+
+    // Abrimos el archivo de swap en modo lectura/escritura binaria
+    FILE* archivo_swap = fopen("swapfile.bin", "rb+");  // 🔄 abrir archivo binario existente
+    if (archivo_swap == NULL) {
+        log_error(logger_memoria, "No se pudo abrir swapfile.bin");  // ❌ si no existe o error de permisos
+        free(clave_pid);
+        return;
+    }
+
+    // Recorremos cada marco asignado y escribimos su contenido en el archivo de swap
+    for (int i = 0; i < list_size(lista_marcos); i++) {
+        int* marco = list_get(lista_marcos, i);  // ➡️ marco físico de memoria
+        int pagina = i;  // 🧾 índice de la página lógica
+        int offset = pid * 1000 + pagina * config_data_memoria.TAM_PAGINA;  // 📍posición en swapfile (por PID y página)
+
+        // Esto es solo para simular contenido de memoria, más adelante lo vas a reemplazar por contenido real
+        char contenido_falso[config_data_memoria.TAM_PAGINA];
+        memset(contenido_falso, 'A' + (pid % 26), config_data_memoria.TAM_PAGINA);  // 🧪 pone letras 'A', 'B', etc., según el PID
+
+        // Posicionarse en el lugar correcto del archivo y escribir contenido
+        fseek(archivo_swap, offset, SEEK_SET);  // 📌 mover puntero a la posición deseada
+        fwrite(contenido_falso, 1, config_data_memoria.TAM_PAGINA, archivo_swap);  // 📝 escribir datos binarios
+
+        // Log informativo por cada página guardada
+        log_info(logger_memoria, "PID %d: Página %d suspendida en swap (marco %d → offset %d)", pid, pagina, *marco, offset);
+
+        marcos_libres[*marco] = true;  // marcar el marco como libre
+    }
+
+    fclose(archivo_swap);  // cerrar archivo
+
+    // Liberamos recursos: destruimos la lista y quitamos al PID del diccionario
+    list_destroy_and_destroy_elements(lista_marcos, free);  // libera cada int* adentro de la lista
+    dictionary_remove(marcos_por_pid, clave_pid);           // elimina el PID del diccionario de marcos
+    log_info(logger_memoria, "PID %d suspendido correctamente: marcos liberados y swap actualizado", pid);
+
+    free(clave_pid);  // liberar memoria dinámica usada como clave
+}
+
+void reanudar_proceso(int pid, int tamanio) {
+    // Calcular cuántas páginas necesita el proceso
+    int paginas_necesarias = (tamanio + config_data_memoria.TAM_PAGINA - 1) / config_data_memoria.TAM_PAGINA;
+
+    // Verificar que haya suficientes marcos libres
+    int libres = 0;
+    for (int i = 0; i < (config_data_memoria.TAM_MEMORIA / config_data_memoria.TAM_PAGINA); i++)
+        if (marcos_libres[i]) libres++;
+
+    if (libres < paginas_necesarias) {
+        log_warning(logger_memoria, "No hay marcos libres suficientes para reanudar PID %d", pid);
+        return;
+    }
+
+    // Crear lista para guardar los marcos asignados
+    t_list* lista_marcos = list_create();
+
+    // Abrir el archivo swap para lectura
+    FILE* archivo_swap = fopen("swapfile.bin", "rb");
+    if (archivo_swap == NULL) {
+        log_error(logger_memoria, "No se pudo abrir swapfile.bin");
+        list_destroy(lista_marcos);
+        return;
+    }
+
+    // Asignar marcos y leer contenido de swap
+    int asignados = 0;
+    for (int i = 0; i < (config_data_memoria.TAM_MEMORIA / config_data_memoria.TAM_PAGINA) && asignados < paginas_necesarias; i++) {
+        if (marcos_libres[i]) {
+            marcos_libres[i] = false;
+
+            // Calcular offset en el archivo swap
+            int pagina = asignados;
+            int offset = pid * 1000 + pagina * config_data_memoria.TAM_PAGINA;
+
+            // Leer contenido del swap (por ahora simulado)
+            char contenido[config_data_memoria.TAM_PAGINA];
+            fseek(archivo_swap, offset, SEEK_SET);
+            fread(contenido, 1, config_data_memoria.TAM_PAGINA, archivo_swap);
+
+            // Loguear lo que hicimos (más adelante guardaríamos en memoria real)
+            log_info(logger_memoria, "PID %d: Página %d reanudada desde swap (marco %d ← offset %d)", pid, pagina, i, offset);
+
+            // Agregar marco a la lista
+            int* marco = malloc(sizeof(int));
+            *marco = i;
+            list_add(lista_marcos, marco);
+
+            asignados++;
+        }
+    }
+
+    fclose(archivo_swap);
+
+    // Guardar lista de marcos en el diccionario
+    char* clave_pid = string_itoa(pid);
+    dictionary_put(marcos_por_pid, clave_pid, lista_marcos);
+    free(clave_pid);
+
+    log_info(logger_memoria, "PID %d reanudado correctamente con %d páginas", pid, paginas_necesarias);
+}
+// Finaliza un proceso: libera marcos, elimina entradas del diccionario, libera la tabla de paginas y limpia swap (opcional)
+void finalizar_proceso(int pid) {
+    // Convertimos el PID a string para usarlo como clave
+    char* clave_pid = string_itoa(pid);
+
+    // Buscamos la lista de marcos asignados al proceso
+    t_list* lista_marcos = dictionary_get(marcos_por_pid, clave_pid);
+    if (lista_marcos == NULL) {
+        log_warning(logger_memoria, "PID %d no tiene marcos asignados (ya finalizado?)", pid);
+        free(clave_pid);
+        return;
+    }
+
+    // Liberamos cada marco asociado
+    for (int i = 0; i < list_size(lista_marcos); i++) {
+        int* marco = list_get(lista_marcos, i);
+        marcos_libres[*marco] = true;
+    }
+
+    list_destroy_and_destroy_elements(lista_marcos, free);
+        dictionary_remove(marcos_por_pid, clave_pid);
+
+    // Liberamos las tablas de paginas
+    eliminar_tabla_paginas(pid);
+
+    log_info(logger_memoria, "PID %d finalizado correctamente: marcos liberados y estructuras eliminadas", pid);
+
+    // Liberamos la clave string
+    free(clave_pid);
+}
+
+void inicializar_estructuras_memoria() {
+    total_marcos = config_data_memoria.TAM_MEMORIA / config_data_memoria.TAM_PAGINA;
+    marcos_libres = malloc(total_marcos * sizeof(bool));
+
+    if (marcos_libres == NULL) {
+        log_error(logger_memoria, "Fallo al reservar memoria para marcos_libres");
+        exit(EXIT_FAILURE);
+    }
+
+    for (int i = 0; i < total_marcos; i++)
+        marcos_libres[i] = true;
 }

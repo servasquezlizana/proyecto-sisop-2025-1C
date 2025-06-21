@@ -89,6 +89,11 @@ extern t_log* logger_memoria;
 extern pthread_mutex_t pseudocodigo_mtx;
 extern config_memoria config_data_memoria;
 extern int contador_id_tabla;
+extern t_dictionary *marcos_por_pid;     // Diccionario PID → lista de marcos asignados
+extern bool* marcos_libres; // Bitmap de marcos
+extern int total_marcos;
+
+
 
 config_memoria inicializarConfiguracionMemoria(void);
 int iniciarServidorMemoria(int);
@@ -101,7 +106,10 @@ t_paquete_CPU* recibir_paquete_cpu(int);
 void crear_proceso(int, char*, int, t_dictionary*, t_log*);
 char* deserializar_crear_proceso(t_buffer*, int*);
 void procesar_creacion_proceso(t_paquete_kernel*, int, t_dictionary*, t_log*);
-void prueba_logger_y_diccionario(void);
+void inicializar_proceso(int, int);
+void suspender_proceso(int); // Ya incluida
+void finalizar_proceso(int);
+void reanudar_proceso(int, int);
 char* obtener_instruccion(int, int); 
 void retardo(int);
 void enviar_paquete_instruccion(int, char*, t_log*, int);
@@ -111,4 +119,5 @@ void deserializar_buffer(int, t_paquete_CPU*, int*, int*, int*);
 t_nivel_tabla* crear_tabla_nivel(int);
 int generar_id_tabla();
 void liberar_tabla_nivel(t_nivel_tabla*);
+void inicializar_estructuras_memoria();
 #endif /* UTILSMEMORIA_H_ */
