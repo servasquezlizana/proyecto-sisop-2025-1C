@@ -129,7 +129,7 @@ void* gestionar_hilo_kernel(void* arg){
     switch (operacion)
     {
     case CREACION_PROCESO:
-        procesar_creacion_proceso(paquete, cliente_kernel, pseudocodigo, logger_memoria); // Esta mockeado, siempre se devuelve 1
+        procesar_creacion_proceso(paquete, cliente_kernel); // Esta mockeado, siempre se devuelve 1
         break;
 
     case FINALIZACION_PROCESO:
