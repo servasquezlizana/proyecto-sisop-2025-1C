@@ -1,8 +1,10 @@
 #include "utilsMemoria.h"
 
 pthread_mutex_t tabla_mxt;
+pthread_mutex_t metricas_mtx;
 pthread_mutex_t id_tabla_mxt;
-t_dictionary* procesos_en_memoria;  
+t_dictionary* tablas_por_proceso; 
+t_dictionary* metricas_por_pid;
 int contador_id_tabla;
 t_dictionary *marcos_por_pid;     // Diccionario PID → lista de marcos asignados
 bool* marcos_libres; // Bitmap de marcos
@@ -109,7 +111,7 @@ t_paquete_CPU* recibir_paquete_cpu(int cliente_CPU){
 }
 
 
-void almacenar_pseudocodigo(int pid, char* codigo_operacion, t_dictionary* pseudocodigo) {
+void almacenar_pseudocodigo(int pid, char* codigo_operacion) {
     t_list* lista_instrucciones = list_create();
    
     char* token = strtok(codigo_operacion, "\n");
@@ -121,27 +123,14 @@ void almacenar_pseudocodigo(int pid, char* codigo_operacion, t_dictionary* pseud
     dictionary_put(pseudocodigo, string_itoa(pid), lista_instrucciones);
 }
 
-// **Mockear inicialización de proceso (siempre responde "OK")**
-void crear_proceso(int pid, char* codigo_operacion, int cliente, t_dictionary* pseudocodigo, t_log* logger_memoria) {
-    almacenar_pseudocodigo(pid, codigo_operacion, pseudocodigo);
-
-    t_nivel_tabla* tabla_raiz = crear_tabla_nivel(0);//Creo las tablas de manera dinamica desde el nivel 0
-
-    Proceso* nuevo_proceso = malloc(sizeof(Proceso));
-    nuevo_proceso-> pid = pid;
-    nuevo_proceso ->tabla_paginas = tabla_raiz;
-    // Log obligatorio
-    log_info(logger_memoria, "## PID: %d - Proceso Creado - Mock de Memoria", pid);
-
-    int respuesta = 1; // 1 == OK
-    send(cliente, &respuesta, sizeof(int), 0); // Simulación de respuesta al Kernel
-}
 
 // **Deserializar mensaje de Kernel con pseudocódigo**
-char* deserializar_crear_proceso(t_buffer* buffer, int* pid) {
+char* deserializar_crear_proceso(t_buffer* buffer, int* pid, int* tamanio) {
     int desplazamiento = 0;
 
     memcpy(pid, buffer->stream + desplazamiento, sizeof(int));
+    desplazamiento += sizeof(int);
+    memcpy(tamanio, buffer->stream + desplazamiento, sizeof(int));
     desplazamiento += sizeof(int);
 
     int longitud = 0;
@@ -155,12 +144,13 @@ char* deserializar_crear_proceso(t_buffer* buffer, int* pid) {
     return pseudo_codigo;
 }
 
-//  **Procesar mensaje recibido del Kernel**
-void procesar_creacion_proceso(t_paquete_kernel* paquete, int cliente_kernel, t_dictionary* pseudocodigo, t_log* logger_memoria) {
-    int pid;
-    char* pseudo_codigo = deserializar_crear_proceso(paquete->buffer, &pid);
-    crear_proceso(pid, pseudo_codigo, cliente_kernel, pseudocodigo, logger_memoria);
-    free(pseudo_codigo);
+// Procesar mensaje CREACION_PROCESO desde el Kernel
+void procesar_creacion_proceso(t_paquete_kernel* paquete, int cliente) {
+    int pid, tamanio;
+    char* codigo = deserializar_crear_proceso(paquete->buffer, &pid, &tamanio);
+    almacenar_pseudocodigo(pid, codigo);
+    free(codigo);
+    inicializar_proceso(pid, tamanio, cliente);
 }
 
 int generar_id_tabla(){
@@ -174,26 +164,26 @@ int generar_id_tabla(){
 // Crea una tabla de páginas multinivel desde nivel_actual hasta el final
 // Devuelve un puntero a t_nivel_tabla que puede tener subtablas o páginas
 
-t_nivel_tabla* crear_tabla_nivel(int nivel_actual) {
+t_nivel_tabla* crear_tabla_nivel(int nivel_actual, int* pagina_actual, int paginas_necesarias) {
     t_nivel_tabla* tabla = malloc(sizeof(t_nivel_tabla));
-    tabla->id_tabla = generar_id_tabla();
-    tabla->nivel = nivel_actual;
-    tabla->entradas = list_create();
+    tabla->es_hoja = (nivel_actual == config_data_memoria.CANTIDAD_NIVELES - 1);
 
-    for (int i = 0; i < config_data_memoria.ENTRADAS_POR_TABLA; i++) {
-        if (nivel_actual == config_data_memoria.CANTIDAD_NIVELES- 1) {
-            // Nivel más bajo antes del offset: agregar páginas
+    if (tabla->es_hoja) {
+        tabla->contenido.entradas_pagina = list_create();
+        for (int i = 0; i < config_data_memoria.ENTRADAS_POR_TABLA && *pagina_actual < paginas_necesarias; i++) {
             t_entrada_pagina* entrada = malloc(sizeof(t_entrada_pagina));
-            entrada->nro_pagina = i;
-            entrada->presente = 0;
+            entrada->numero_pagina = (*pagina_actual)++;
             entrada->marco = -1;
-            entrada->uso = 0;
-            entrada->modificado = 0;
-            list_add(tabla->entradas, entrada);
-        } else {
-            // Nivel intermedio: agregar otra subtabla
-            t_nivel_tabla* subtabla = crear_tabla_nivel(nivel_actual + 1);
-            list_add(tabla->entradas, subtabla);
+            entrada->presente = false;
+            entrada->modificado = false;
+            entrada->usado = false;
+            list_add(tabla->contenido.entradas_pagina, entrada);
+        }
+    } else {
+        tabla->contenido.tablas_hijas = list_create();
+        for (int i = 0; i < config_data_memoria.ENTRADAS_POR_TABLA && *pagina_actual < paginas_necesarias; i++) {
+            t_nivel_tabla* hijo = crear_tabla_nivel(nivel_actual + 1, pagina_actual, paginas_necesarias);
+            list_add(tabla->contenido.tablas_hijas, hijo);
         }
     }
 
@@ -347,24 +337,27 @@ void retardo(int retardo_time){
     usleep(retardo_time * 1000);
 }
 
+// Liberar tabla de páginas y marcos asignados
 void liberar_tabla_nivel(t_nivel_tabla* tabla) {
     if (!tabla) return;
 
-    if (tabla->nivel == config_data_memoria.CANTIDAD_NIVELES - 1) {
-        // Entradas de página
-        for (int i = 0; i < list_size(tabla->entradas); i++) {
-            t_entrada_pagina* pagina = list_get(tabla->entradas, i);
-            free(pagina);
+    if (tabla->es_hoja) {
+        for (int i = 0; i < list_size(tabla->contenido.entradas_pagina); i++) {
+            t_entrada_pagina* entrada = list_get(tabla->contenido.entradas_pagina, i);
+            if (entrada->presente && entrada->marco != -1) {
+                marcos_libres[entrada->marco] = false;
+            }
+            free(entrada);
         }
+        list_destroy(tabla->contenido.entradas_pagina);
     } else {
-        // Subtablas
-        for (int i = 0; i < list_size(tabla->entradas); i++) {
-            t_nivel_tabla* subtabla = list_get(tabla->entradas, i);
+        for (int i = 0; i < list_size(tabla->contenido.tablas_hijas); i++) {
+            t_nivel_tabla* subtabla = list_get(tabla->contenido.tablas_hijas, i);
             liberar_tabla_nivel(subtabla);
         }
+        list_destroy(tabla->contenido.tablas_hijas);
     }
 
-    list_destroy(tabla->entradas);
     free(tabla);
 }
 
@@ -374,7 +367,7 @@ void eliminar_tabla_paginas(int pid) {
 
     // Buscar y quitar el proceso del diccionario
     pthread_mutex_lock(&tabla_mxt);
-    Proceso* proceso = dictionary_remove(procesos_en_memoria, pid_str);
+    Proceso* proceso = dictionary_remove(tablas_por_proceso, pid_str);
     pthread_mutex_unlock(&tabla_mxt);
     free(pid_str);
 
@@ -393,8 +386,37 @@ void eliminar_tabla_paginas(int pid) {
     log_info(logger_memoria, "Estructura de paginación liberada para el proceso PID %d", pid);
 }
 
+// Asignar marcos a las páginas (nivel hoja)
+void asignar_marcos_a_tabla(t_nivel_tabla* tabla, int paginas_necesarias, int* paginas_asignadas) {
+    if (tabla->es_hoja) {
+        for (int i = 0; i < list_size(tabla->contenido.entradas_pagina) && *paginas_asignadas < paginas_necesarias; i++) {
+            t_entrada_pagina* entrada = list_get(tabla->contenido.entradas_pagina, i);
+            for (int m = 0; m < config_data_memoria.TAM_MEMORIA / config_data_memoria.TAM_PAGINA; m++) {
+                if (!marcos_libres[m]) {
+                    entrada->marco = m;
+                    entrada->presente = true;
+                    marcos_libres[m] = true;
+                    (*paginas_asignadas)++;
+                    break;
+                }
+            }
+        }
+    } else {
+        for (int i = 0; i < list_size(tabla->contenido.tablas_hijas) && *paginas_asignadas < paginas_necesarias; i++) {
+            asignar_marcos_a_tabla(list_get(tabla->contenido.tablas_hijas, i), paginas_necesarias, paginas_asignadas);
+        }
+    }
+}
+
+void inicializar_metricas(int pid) {
+    t_metricas_proceso* m = calloc(1, sizeof(t_metricas_proceso)); //Inicializo todo en 0
+    char* clave = string_itoa(pid);
+    dictionary_put(metricas_por_pid, clave, m);
+    free(clave);
+}
+
 // Inicializa el proceso: le asigna marcos en memoria
-void inicializar_proceso(int pid, int tamanio) {
+void inicializar_proceso(int pid, int tamanio, int cliente) {
     log_info(logger_memoria, "Inicializando proceso PID %d con tamaño %d bytes", pid, tamanio);
     int paginas_necesarias = (tamanio + config_data_memoria.TAM_PAGINA - 1) / config_data_memoria.TAM_PAGINA;
 
@@ -403,27 +425,29 @@ void inicializar_proceso(int pid, int tamanio) {
         if (marcos_libres[i]) disponibles++;
 
     if (disponibles < paginas_necesarias) {
+        send(cliente, 0, sizeof(int), 0);
         log_warning(logger_memoria, "No hay marcos suficientes para PID %d (%d necesarios, %d libres)", pid, paginas_necesarias, disponibles);
         return;
     }
 
-    t_list* lista_marcos = list_create();
-    int asignados = 0;
-    for (int i = 0; i < (config_data_memoria.TAM_MEMORIA / config_data_memoria.TAM_PAGINA) && asignados < paginas_necesarias; i++) {
-        if (marcos_libres[i]) {
-            marcos_libres[i] = false;
-            int* marco = malloc(sizeof(int));
-            *marco = i;
-            list_add(lista_marcos, marco);
-            log_info(logger_memoria, "PID %d: se asignó marco %d", pid, i);
-            asignados++;
-        }
-    }
+    // Creo las tablas para el proceso
+    int pagina_actual = 0;
+    t_nivel_tabla* raiz = crear_tabla_nivel(0, &pagina_actual, paginas_necesarias);
+    pthread_mutex_lock(&tabla_mxt);
+    dictionary_put(tablas_por_proceso, string_itoa(pid), raiz);
+    pthread_mutex_unlock(&tabla_mxt);
+    pthread_mutex_lock(&tabla_mxt);
+    t_nivel_tabla* tabla = dictionary_get(tablas_por_proceso, string_itoa(pid));
+    pthread_mutex_unlock(&tabla_mxt);
 
-    char* clave = string_itoa(pid);
-    dictionary_put(marcos_por_pid, clave, lista_marcos);
-    free(clave);
-    log_info(logger_memoria, "PID %d inicializado con %d páginas", pid, paginas_necesarias);
+    int asignadas = 0;
+    asignar_marcos_a_tabla(tabla, paginas_necesarias, &asignadas);
+
+    inicializar_metricas(pid);
+
+    int resp = 1;
+    send(cliente, &resp, sizeof(int), 0);
+    log_info(logger_memoria, "PID: %d - Proceso Creado - Tamaño: %d", pid, tamanio);
 }
 
 /// Suspende un proceso: guarda sus páginas en swap y libera sus marcos
@@ -540,34 +564,51 @@ void reanudar_proceso(int pid, int tamanio) {
 }
 // Finaliza un proceso: libera marcos, elimina entradas del diccionario, libera la tabla de paginas y limpia swap (opcional)
 void finalizar_proceso(int pid) {
-    // Convertimos el PID a string para usarlo como clave
-    char* clave_pid = string_itoa(pid);
+    char* clave = string_itoa(pid);
+    
+    pthread_mutex_lock(&tabla_mxt);
+    t_nivel_tabla* tabla = dictionary_remove(tablas_por_proceso, clave);
+    pthread_mutex_unlock(&tabla_mxt);
+    
+    pthread_mutex_lock(&pseudocodigo_mtx);
+    t_list* instrucciones = dictionary_remove(pseudocodigo, clave);
+    pthread_mutex_unlock(&pseudocodigo_mtx);
+    
+    pthread_mutex_lock(&metricas_mtx);
+    t_metricas_proceso* metricas = dictionary_remove(metricas_por_pid, clave);
+    pthread_mutex_unlock(&metricas_mtx);
+    
+    log_info(logger_memoria, "## PID: %d - Proceso Destruido - Métricas - Acc.T.Pag: %d; Inst.Sol.: %d; SWAP: %d; Mem.Prin.: %d; Lec.Mem.: %d; Esc.Mem.: %d",
+             pid, metricas->accesos_tablas_paginas, metricas->instrucciones_solicitadas,
+             metricas->bajadas_a_swap, metricas->subidas_a_memoria,
+             metricas->lecturas_memoria, metricas->escrituras_memoria);
 
-    // Buscamos la lista de marcos asignados al proceso
-    t_list* lista_marcos = dictionary_get(marcos_por_pid, clave_pid);
-    if (lista_marcos == NULL) {
-        log_warning(logger_memoria, "PID %d no tiene marcos asignados (ya finalizado?)", pid);
-        free(clave_pid);
+    free(metricas);
+
+    free(clave);
+
+    if (!tabla) {
+        log_error(logger_memoria, "PID %d no encontrado en tablas_por_proceso", pid);
         return;
     }
 
-    // Liberamos cada marco asociado
-    for (int i = 0; i < list_size(lista_marcos); i++) {
-        int* marco = list_get(lista_marcos, i);
-        marcos_libres[*marco] = true;
-    }
+    liberar_tabla_nivel(tabla);
 
-    list_destroy_and_destroy_elements(lista_marcos, free);
-        dictionary_remove(marcos_por_pid, clave_pid);
-
-    // Liberamos las tablas de paginas
-    eliminar_tabla_paginas(pid);
-
-    log_info(logger_memoria, "PID %d finalizado correctamente: marcos liberados y estructuras eliminadas", pid);
-
-    // Liberamos la clave string
-    free(clave_pid);
+    if (instrucciones) list_destroy_and_destroy_elements(instrucciones, free);
+    log_info(logger_memoria, "PID %d finalizado y memoria liberada", pid);
 }
+
+void procesar_finalizacion_proceso(t_paquete_kernel* paquete, int cliente) {
+    int pid;
+    memcpy(&pid, paquete->buffer->stream, sizeof(int));
+    log_info(logger_memoria, "Solicitud de finalización de PID %d", pid);
+
+    finalizar_proceso(pid);
+    
+    int respuesta = 1;
+    send(cliente, &respuesta, sizeof(int), 0);
+}
+
 
 void inicializar_estructuras_memoria() {
     total_marcos = config_data_memoria.TAM_MEMORIA / config_data_memoria.TAM_PAGINA;

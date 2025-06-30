@@ -32,18 +32,20 @@ typedef struct
 }config_memoria;
 
 typedef struct {
-    int nro_pagina;
+    int numero_pagina;
     int presente;
     int marco;
-    int uso; // Si esta en swap o no
+    int usado; // Si esta en swap o no
     int modificado; // Para saber si es necesario modificar el SWAP 
 } t_entrada_pagina;
 
-typedef struct t_nivel_tabla {
-    int id_tabla;
-    int nivel; // 0 = raíz, va subiendo
-    t_list* entradas; // Si nivel == NIVEL_FINAL-1 => lista de t_entrada_pagina*
-                     // Si nivel < NIVEL_FINAL-1 => lista de t_nivel_tabla*
+// Estructura de tabla multinivel
+typedef struct{
+    bool es_hoja;
+    union {
+        t_list* tablas_hijas;
+        t_list* entradas_pagina;
+    } contenido;
 } t_nivel_tabla;
 
 // Estructura de proceso
@@ -55,9 +57,9 @@ typedef struct {
 
 typedef enum{
     CREACION_PROCESO,
+    SUSPENCION_PROCESO,
+    DES_SUSPENCION_PROCESO,
     FINALIZACION_PROCESO,
-    CREACION_HILO,
-    FINALIZACION_HILO,
     MEMORY_DUMP,
 }t_operaciones_kernel;
 
@@ -81,7 +83,17 @@ typedef struct {
     t_buffer* buffer;
 } t_paquete_CPU;
 
-extern t_dictionary* procesos_en_memoria;  
+typedef struct {
+    int accesos_tablas_paginas;
+    int instrucciones_solicitadas;
+    int bajadas_a_swap;
+    int subidas_a_memoria;
+    int lecturas_memoria;
+    int escrituras_memoria;
+} t_metricas_proceso;
+
+
+extern t_dictionary* tablas_por_proceso;  
 extern pthread_mutex_t tabla_mxt;
 extern pthread_mutex_t id_tabla_mxt;
 extern t_dictionary* pseudocodigo;
@@ -92,7 +104,9 @@ extern int contador_id_tabla;
 extern t_dictionary *marcos_por_pid;     // Diccionario PID → lista de marcos asignados
 extern bool* marcos_libres; // Bitmap de marcos
 extern int total_marcos;
-
+extern void* memoria_principal;
+extern t_dictionary* metricas_por_pid; // clave = string del PID, valor = t_metricas_proceso*
+extern pthread_mutex_t metricas_mtx;
 
 
 config_memoria inicializarConfiguracionMemoria(void);
@@ -100,13 +114,12 @@ int iniciarServidorMemoria(int);
 void handshake_recibidos(int, int);
 void* gestionar_hilo_cpu (void*);
 void* gestionar_hilo_kernel (void*);
-void almacenar_pseudocodigo(int, char*, t_dictionary*);
+void almacenar_pseudocodigo(int, char*);
 t_paquete_kernel* recibir_paquete_kernel(int);
 t_paquete_CPU* recibir_paquete_cpu(int);
-void crear_proceso(int, char*, int, t_dictionary*, t_log*);
-char* deserializar_crear_proceso(t_buffer*, int*);
-void procesar_creacion_proceso(t_paquete_kernel*, int, t_dictionary*, t_log*);
-void inicializar_proceso(int, int);
+char* deserializar_crear_proceso(t_buffer*, int*, int*);
+void procesar_creacion_proceso(t_paquete_kernel*, int);
+void inicializar_proceso(int, int, int);
 void suspender_proceso(int); // Ya incluida
 void finalizar_proceso(int);
 void reanudar_proceso(int, int);
@@ -116,8 +129,10 @@ void enviar_paquete_instruccion(int, char*, t_log*, int);
 char* buscar_instruccion_por_pc(char*, int);
 void enviar_instruccion(int, t_paquete_CPU*, t_log*);
 void deserializar_buffer(int, t_paquete_CPU*, int*, int*, int*);
-t_nivel_tabla* crear_tabla_nivel(int);
+t_nivel_tabla* crear_tabla_nivel(int, int*, int);
 int generar_id_tabla();
 void liberar_tabla_nivel(t_nivel_tabla*);
 void inicializar_estructuras_memoria();
+void procesar_finalizacion_proceso(t_paquete_kernel*, int);
+void inicializar_metricas(int);
 #endif /* UTILSMEMORIA_H_ */
