@@ -57,9 +57,9 @@ typedef struct {
 
 typedef enum{
     CREACION_PROCESO,
+    SUSPENCION_PROCESO,
+    DES_SUSPENCION_PROCESO,
     FINALIZACION_PROCESO,
-    CREACION_HILO,
-    FINALIZACION_HILO,
     MEMORY_DUMP,
 }t_operaciones_kernel;
 
@@ -83,6 +83,16 @@ typedef struct {
     t_buffer* buffer;
 } t_paquete_CPU;
 
+typedef struct {
+    int accesos_tablas_paginas;
+    int instrucciones_solicitadas;
+    int bajadas_a_swap;
+    int subidas_a_memoria;
+    int lecturas_memoria;
+    int escrituras_memoria;
+} t_metricas_proceso;
+
+
 extern t_dictionary* tablas_por_proceso;  
 extern pthread_mutex_t tabla_mxt;
 extern pthread_mutex_t id_tabla_mxt;
@@ -94,7 +104,9 @@ extern int contador_id_tabla;
 extern t_dictionary *marcos_por_pid;     // Diccionario PID → lista de marcos asignados
 extern bool* marcos_libres; // Bitmap de marcos
 extern int total_marcos;
-
+extern void* memoria_principal;
+extern t_dictionary* metricas_por_pid; // clave = string del PID, valor = t_metricas_proceso*
+extern pthread_mutex_t metricas_mtx;
 
 
 config_memoria inicializarConfiguracionMemoria(void);
@@ -122,4 +134,5 @@ int generar_id_tabla();
 void liberar_tabla_nivel(t_nivel_tabla*);
 void inicializar_estructuras_memoria();
 void procesar_finalizacion_proceso(t_paquete_kernel*, int);
+void inicializar_metricas(int);
 #endif /* UTILSMEMORIA_H_ */

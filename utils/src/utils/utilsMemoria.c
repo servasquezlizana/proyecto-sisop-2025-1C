@@ -1,8 +1,10 @@
 #include "utilsMemoria.h"
 
 pthread_mutex_t tabla_mxt;
+pthread_mutex_t metricas_mtx;
 pthread_mutex_t id_tabla_mxt;
 t_dictionary* tablas_por_proceso; 
+t_dictionary* metricas_por_pid;
 int contador_id_tabla;
 t_dictionary *marcos_por_pid;     // Diccionario PID → lista de marcos asignados
 bool* marcos_libres; // Bitmap de marcos
@@ -406,6 +408,12 @@ void asignar_marcos_a_tabla(t_nivel_tabla* tabla, int paginas_necesarias, int* p
     }
 }
 
+void inicializar_metricas(int pid) {
+    t_metricas_proceso* m = calloc(1, sizeof(t_metricas_proceso)); //Inicializo todo en 0
+    char* clave = string_itoa(pid);
+    dictionary_put(metricas_por_pid, clave, m);
+    free(clave);
+}
 
 // Inicializa el proceso: le asigna marcos en memoria
 void inicializar_proceso(int pid, int tamanio, int cliente) {
@@ -434,6 +442,8 @@ void inicializar_proceso(int pid, int tamanio, int cliente) {
 
     int asignadas = 0;
     asignar_marcos_a_tabla(tabla, paginas_necesarias, &asignadas);
+
+    inicializar_metricas(pid);
 
     int resp = 1;
     send(cliente, &resp, sizeof(int), 0);
@@ -564,6 +574,17 @@ void finalizar_proceso(int pid) {
     t_list* instrucciones = dictionary_remove(pseudocodigo, clave);
     pthread_mutex_unlock(&pseudocodigo_mtx);
     
+    pthread_mutex_lock(&metricas_mtx);
+    t_metricas_proceso* metricas = dictionary_remove(metricas_por_pid, clave);
+    pthread_mutex_unlock(&metricas_mtx);
+    
+    log_info(logger_memoria, "## PID: %d - Proceso Destruido - Métricas - Acc.T.Pag: %d; Inst.Sol.: %d; SWAP: %d; Mem.Prin.: %d; Lec.Mem.: %d; Esc.Mem.: %d",
+             pid, metricas->accesos_tablas_paginas, metricas->instrucciones_solicitadas,
+             metricas->bajadas_a_swap, metricas->subidas_a_memoria,
+             metricas->lecturas_memoria, metricas->escrituras_memoria);
+
+    free(metricas);
+
     free(clave);
 
     if (!tabla) {
@@ -572,6 +593,7 @@ void finalizar_proceso(int pid) {
     }
 
     liberar_tabla_nivel(tabla);
+
     if (instrucciones) list_destroy_and_destroy_elements(instrucciones, free);
     log_info(logger_memoria, "PID %d finalizado y memoria liberada", pid);
 }

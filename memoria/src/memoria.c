@@ -4,6 +4,7 @@
 t_dictionary* pseudocodigo;
 t_log* logger_memoria;
 pthread_mutex_t pseudocodigo_mtx;
+void* memoria_principal;
 config_memoria config_data_memoria;
 
 int main() {
@@ -16,15 +17,18 @@ int main() {
 
     inicializar_estructuras_memoria();
 
+    memoria_principal = malloc(config_data_memoria.TAM_MEMORIA);
+
     //Creo el archivo de swap si no existe
     FILE* archivo_swap = fopen("swapfile.bin", "ab+");
     if (!archivo_swap) {
         log_error(logger_memoria, "No se pudo crear swapfile.bin");
         exit(1);
     }
-    fclose(archivo_swap);
+
     log_info(logger_memoria, "swapfile.bin verificado o creado correctamente");
 
+    
 
     int servidor_memoria_K = iniciarServidorMemoria(config_data_memoria.PUERTO_ESCUCHA);
     int servidor_memoria_CPU = iniciarServidorMemoria(config_data_memoria.PUERTO_ESCUCHA);
@@ -53,6 +57,7 @@ int main() {
     log_destroy(logger_memoria);
     close(servidor_memoria_CPU);
     close(servidor_memoria_K);
+    fclose(archivo_swap);
     return 0;
 }
 
@@ -133,12 +138,13 @@ void* gestionar_hilo_kernel(void* arg){
         break;
 
     case FINALIZACION_PROCESO:
+        procesar_finalizacion_proceso(paquete, cliente_kernel);
         break;
 
-    case CREACION_HILO:
+    case SUSPENCION_PROCESO:
         break;
     
-    case FINALIZACION_HILO:
+    case DES_SUSPENCION_PROCESO:
         break;
     
     case MEMORY_DUMP:
