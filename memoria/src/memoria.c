@@ -86,16 +86,18 @@ void* gestionar_hilo_cpu(void* arg){
         switch (operacion)
         {
             case P_INSTRUCCION:
-            enviar_instruccion(cliente_CPU, paquete, logger_memoria);
+                enviar_instruccion(cliente_CPU, paquete, logger_memoria);
             break;
 
             case ACTUALIZAR_PC:
             break;
 
             case R_MEM:
+                recibir_lectura_memoria(cliente_CPU, paquete);
             break;
 
             case W_MEM:
+                recibir_escritura_memoria(cliente_CPU, paquete);
             break;
 
             case PAG_COMPLETA:

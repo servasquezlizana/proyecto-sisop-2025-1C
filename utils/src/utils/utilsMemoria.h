@@ -69,7 +69,7 @@ typedef struct {
 } t_paquete_kernel;
 
 typedef enum{
-    ACTUALIZAR_PC,
+    ACTUALIZAR_PC, //Por el momento se desestima.
     P_INSTRUCCION,
     R_MEM,
     W_MEM,
@@ -117,22 +117,26 @@ void* gestionar_hilo_kernel (void*);
 void almacenar_pseudocodigo(int, char*);
 t_paquete_kernel* recibir_paquete_kernel(int);
 t_paquete_CPU* recibir_paquete_cpu(int);
-char* deserializar_crear_proceso(t_buffer*, int*, int*);
+void inicializar_metricas(int);
+void inicializar_estructuras_memoria();
 void procesar_creacion_proceso(t_paquete_kernel*, int);
+char* deserializar_crear_proceso(t_buffer*, int*, int*);
+int generar_id_tabla();
+t_nivel_tabla* crear_tabla_nivel(int, int*, int);
 void inicializar_proceso(int, int, int);
 void suspender_proceso(int); // Ya incluida
-void finalizar_proceso(int);
 void reanudar_proceso(int, int);
+void procesar_finalizacion_proceso(t_paquete_kernel*, int);
+void liberar_tabla_nivel(t_nivel_tabla*);
+void finalizar_proceso(int);
 char* obtener_instruccion(int, int); 
 void retardo(int);
 void enviar_paquete_instruccion(int, char*, t_log*, int);
-char* buscar_instruccion_por_pc(char*, int);
 void enviar_instruccion(int, t_paquete_CPU*, t_log*);
 void deserializar_buffer(int, t_paquete_CPU*, int*, int*, int*);
-t_nivel_tabla* crear_tabla_nivel(int, int*, int);
-int generar_id_tabla();
-void liberar_tabla_nivel(t_nivel_tabla*);
-void inicializar_estructuras_memoria();
-void procesar_finalizacion_proceso(t_paquete_kernel*, int);
-void inicializar_metricas(int);
+void recibir_lectura_memoria(int, t_paquete_CPU*);
+void marcar_modificado_en_tabla(t_nivel_tabla*, int);
+void recibir_escritura_memoria(int, t_paquete_CPU*);
+
+
 #endif /* UTILSMEMORIA_H_ */
