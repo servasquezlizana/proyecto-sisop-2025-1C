@@ -595,22 +595,47 @@ void inicializar_estructuras_memoria() {
 
 void recibir_lectura_memoria(int socket, t_paquete_CPU* paquete) {
     int pid;
+    char* direccion_fisica_str;
+    char* tamanio_str;
     int direccion_fisica;
     int tamanio;
 
     // Deserialización
-    int desplazamiento = 0;
     recv(socket, &(paquete->buffer->size), sizeof(int), MSG_WAITALL);
     paquete->buffer->stream = malloc(paquete->buffer->size);
     recv(socket, paquete->buffer->stream, paquete->buffer->size, MSG_WAITALL);
 
+    int desplazamiento = 0;
+
+    // 1. PID (int)
     memcpy(&pid, paquete->buffer->stream + desplazamiento, sizeof(int));
     desplazamiento += sizeof(int);
 
-    memcpy(&direccion_fisica, paquete->buffer->stream + desplazamiento, sizeof(int));
-    desplazamiento += sizeof(int);
+    // 2. Dirección física (string con longitud)
+    uint32_t dir_len = 0;
+    memcpy(&dir_len, paquete->buffer->stream + desplazamiento, sizeof(uint32_t));
+    desplazamiento += sizeof(uint32_t);
 
-    memcpy(&tamanio, paquete->buffer->stream + desplazamiento, sizeof(int));
+    direccion_fisica_str = malloc(dir_len + 1);
+    memcpy(direccion_fisica_str, paquete->buffer->stream + desplazamiento, dir_len);
+    direccion_fisica_str[dir_len] = '\0';
+    desplazamiento += dir_len;
+
+    // 3. Tamaño (string con longitud)
+    uint32_t tam_len = 0;
+    memcpy(&tam_len, paquete->buffer->stream + desplazamiento, sizeof(uint32_t));
+    desplazamiento += sizeof(uint32_t);
+
+    tamanio_str = malloc(tam_len + 1);
+    memcpy(tamanio_str, paquete->buffer->stream + desplazamiento, tam_len);
+    tamanio_str[tam_len] = '\0';
+
+    // Parsear strings a int
+    direccion_fisica = atoi(direccion_fisica_str);
+    tamanio = atoi(tamanio_str);
+
+    free(direccion_fisica_str);
+    free(tamanio_str);
 
     // Validación de rango
     if (direccion_fisica + tamanio > config_data_memoria.TAM_MEMORIA) {
@@ -618,7 +643,7 @@ void recibir_lectura_memoria(int socket, t_paquete_CPU* paquete) {
         return;
     }
 
-    // Obtener el contenido
+    // Leer de memoria
     char* contenido = malloc(tamanio + 1);
     memcpy(contenido, memoria_principal + direccion_fisica, tamanio);
     contenido[tamanio] = '\0';
@@ -626,7 +651,7 @@ void recibir_lectura_memoria(int socket, t_paquete_CPU* paquete) {
     log_info(logger_memoria, "## Lectura Memoria - PID: %d - DF: %d - Tamaño: %d - Contenido: %s",
              pid, direccion_fisica, tamanio, contenido);
 
-    // Enviar al CPU
+    // Enviar a CPU
     enviar_paquete_instruccion(socket, contenido, logger_memoria, config_data_memoria.RETARDO_MEMORIA);
 
     // Métricas
@@ -666,35 +691,43 @@ void recibir_escritura_memoria(int socket, t_paquete_CPU* paquete) {
     // Validación de rango
     if (direccion_fisica + tamanio > config_data_memoria.TAM_MEMORIA) {
         log_error(logger_memoria, "PID %d intento de escritura fuera de rango!", pid);
+        free(contenido);
         return;
     }
 
-    // Escribir en memoria
+    // Escribir en memoria principal
     memcpy(memoria_principal + direccion_fisica, contenido, tamanio);
 
-    log_info(logger_memoria, "## Escritura Memoria - PID: %d - DF: %d - Tamaño: %d - Contenido: %s",
-             pid, direccion_fisica, tamanio, contenido);
-
-    // Marcar bit de modificado
+    // Obtener marco
     int marco = direccion_fisica / config_data_memoria.TAM_PAGINA;
-    // recorrer la tabla del PID y marcar bit modificado en el marco correspondiente
+
+    // Marcar bit de modificado en la tabla del proceso
     char* pid_str = string_itoa(pid);
+    pthread_mutex_lock(&tabla_mxt);
     t_nivel_tabla* tabla = dictionary_get(tablas_por_proceso, pid_str);
     marcar_modificado_en_tabla(tabla, marco);
+    pthread_mutex_unlock(&tabla_mxt);
     free(pid_str);
 
-    // Métricas
+    // Actualizar métrica de escritura
     pthread_mutex_lock(&metricas_mtx);
     t_metricas_proceso* m = dictionary_get(metricas_por_pid, string_itoa(pid));
     m->escrituras_memoria++;
     pthread_mutex_unlock(&metricas_mtx);
 
-    // Enviar OK
+    // Log obligatorio
+    log_info(logger_memoria, "## Escritura Memoria - PID: %d - DF: %d - Tamaño: %d - Contenido: %s",
+             pid, direccion_fisica, tamanio, contenido);
+
+    // Enviar "OK"
     char* ok = strdup("OK");
     enviar_paquete_instruccion(socket, ok, logger_memoria, config_data_memoria.RETARDO_MEMORIA);
+
+    // Liberar recursos
     free(ok);
     free(contenido);
 }
+
 
 void marcar_modificado_en_tabla(t_nivel_tabla* tabla, int marco) {
     if (tabla->es_hoja) {
