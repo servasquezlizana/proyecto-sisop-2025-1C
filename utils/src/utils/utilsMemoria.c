@@ -745,4 +745,130 @@ void marcar_modificado_en_tabla(t_nivel_tabla* tabla, int marco) {
     }
 }
 
+void recibir_pagina_completa(int socket, t_paquete_CPU* paquete) {
+    int pid;
+    char* direccion_fisica_str;
+    int direccion_fisica;
 
+    // Recibir buffer
+    recv(socket, &(paquete->buffer->size), sizeof(int), MSG_WAITALL);
+    paquete->buffer->stream = malloc(paquete->buffer->size);
+    recv(socket, paquete->buffer->stream, paquete->buffer->size, MSG_WAITALL);
+
+    int desplazamiento = 0;
+
+    memcpy(&pid, paquete->buffer->stream + desplazamiento, sizeof(int));
+    desplazamiento += sizeof(int);
+
+    // Dirección física (como string)
+    uint32_t dir_len = 0;
+    memcpy(&dir_len, paquete->buffer->stream + desplazamiento, sizeof(uint32_t));
+    desplazamiento += sizeof(uint32_t);
+
+    direccion_fisica_str = malloc(dir_len + 1);
+    memcpy(direccion_fisica_str, paquete->buffer->stream + desplazamiento, dir_len);
+    direccion_fisica_str[dir_len] = '\0';
+
+    direccion_fisica = atoi(direccion_fisica_str);
+    free(direccion_fisica_str);
+
+    // Validar rango
+    if (direccion_fisica + config_data_memoria.TAM_PAGINA > config_data_memoria.TAM_MEMORIA) {
+        log_error(logger_memoria, "PID %d intento de leer página completa fuera de rango", pid);
+        return;
+    }
+
+    // Leer el contenido del marco
+    char* contenido = malloc(config_data_memoria.TAM_PAGINA + 1);
+    memcpy(contenido, memoria_principal + direccion_fisica, config_data_memoria.TAM_PAGINA);
+    contenido[config_data_memoria.TAM_PAGINA] = '\0';
+
+
+    log_info(logger_memoria, "## PAG_COMPLETA - PID: %d - DF: %d - Tamaño: %d",
+             pid, direccion_fisica, config_data_memoria.TAM_PAGINA);
+
+
+    enviar_paquete_instruccion(socket, contenido, logger_memoria, config_data_memoria.RETARDO_MEMORIA);
+
+    // Registrar métrica
+    pthread_mutex_lock(&metricas_mtx);
+    char* clave = string_itoa(pid);
+    t_metricas_proceso* m = dictionary_get(metricas_por_pid, clave);
+    if (m) m->lecturas_memoria++;
+    pthread_mutex_unlock(&metricas_mtx);
+    free(clave);
+
+    free(contenido);
+}
+
+void recibir_marco_por_direccion_logica(int socket, t_paquete_CPU* paquete) {
+    // Recibir paquete
+    recv(socket, &(paquete->buffer->size), sizeof(int), MSG_WAITALL);
+    paquete->buffer->stream = malloc(paquete->buffer->size);
+    recv(socket, paquete->buffer->stream, paquete->buffer->size, MSG_WAITALL);
+
+    int desplazamiento = 0;
+
+    // Deserializar string con dirección lógica
+    uint32_t str_len;
+    memcpy(&str_len, paquete->buffer->stream + desplazamiento, sizeof(uint32_t));
+    desplazamiento += sizeof(uint32_t);
+
+    char* direccion_logica = malloc(str_len + 1);
+    memcpy(direccion_logica, paquete->buffer->stream + desplazamiento, str_len);
+    direccion_logica[str_len] = '\0';
+
+    // Parsear dirección lógica (formato PID/P1/P2/DESPLAZAMIENTO)
+    char** tokens = string_split(direccion_logica, "/");
+    int pid = atoi(tokens[0]);
+    int pagina_1 = atoi(tokens[1]);
+    int pagina_2 = atoi(tokens[2]);
+
+    // Buscar tabla del proceso
+    pthread_mutex_lock(&tabla_mxt);
+    t_nivel_tabla* tabla_n1 = dictionary_get(tablas_por_proceso, string_itoa(pid));
+    pthread_mutex_unlock(&tabla_mxt);
+
+    if (!tabla_n1) {
+        log_error(logger_memoria, "PID %d no tiene tabla de páginas cargada", pid);
+        free(direccion_logica);
+        string_iterate_lines(tokens, (void (*)(char*)) free);
+        free(tokens);
+        return;
+    }
+
+    retardo(config_data_memoria.RETARDO_MEMORIA); // Acceso nivel 1
+    t_nivel_tabla* tabla_n2 = list_get(tabla_n1->contenido.tablas_hijas, pagina_1);
+
+    retardo(config_data_memoria.RETARDO_MEMORIA); // Acceso nivel 2
+    t_entrada_pagina* entrada = list_get(tabla_n2->contenido.entradas_pagina, pagina_2);
+
+    if (!entrada || !entrada->presente) {
+        log_error(logger_memoria, "Entrada no presente para PID %d, P1 %d, P2 %d", pid, pagina_1, pagina_2);
+        free(direccion_logica);
+        string_iterate_lines(tokens, (void (*)(char*)) free);
+        free(tokens);
+        return;
+    }
+
+    int marco = entrada->marco;
+
+    // Log
+    log_info(logger_memoria, "## MARCO - PID: %d - Página: %d/%d - Marco: %d", pid, pagina_1, pagina_2, marco);
+
+    // Métricas
+    pthread_mutex_lock(&metricas_mtx);
+    char* clave = string_itoa(pid);
+    t_metricas_proceso* m = dictionary_get(metricas_por_pid, clave);
+    if (m) m->accesos_tablas_paginas += 2;
+    pthread_mutex_unlock(&metricas_mtx);
+    free(clave);
+
+    // Enviar marco a CPU (como string)
+    char* marco_str = string_itoa(marco);
+    enviar_paquete_instruccion(socket, marco_str, logger_memoria, 0);
+    free(marco_str);
+    free(direccion_logica);
+    string_iterate_lines(tokens, (void (*)(char*)) free);
+    free(tokens);
+}
