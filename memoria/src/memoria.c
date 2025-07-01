@@ -55,6 +55,7 @@ int main() {
 
     //finalizo el modulo
     log_destroy(logger_memoria);
+    free(memoria_principal);
     close(servidor_memoria_CPU);
     close(servidor_memoria_K);
     fclose(archivo_swap);
@@ -105,9 +106,11 @@ void* gestionar_hilo_cpu(void* arg){
             break;
 
             case MARCO:
+                recibir_marco(cliente_CPU, paquete);
             break;
 
             case ACTUALIZAR_MEM:
+                recibir_actualizar_memoria(cliente_CPU, paquete);
             break;
 
         } 

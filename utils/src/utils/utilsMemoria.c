@@ -801,7 +801,7 @@ void recibir_pagina_completa(int socket, t_paquete_CPU* paquete) {
     free(contenido);
 }
 
-void recibir_marco_por_direccion_logica(int socket, t_paquete_CPU* paquete) {
+void recibir_marco(int socket, t_paquete_CPU* paquete) {
     // Recibir paquete
     recv(socket, &(paquete->buffer->size), sizeof(int), MSG_WAITALL);
     paquete->buffer->stream = malloc(paquete->buffer->size);
@@ -871,4 +871,67 @@ void recibir_marco_por_direccion_logica(int socket, t_paquete_CPU* paquete) {
     free(direccion_logica);
     string_iterate_lines(tokens, (void (*)(char*)) free);
     free(tokens);
+}
+
+void recibir_actualizar_memoria(int socket, t_paquete_CPU* paquete) {
+    // Recibir paquete
+    recv(socket, &(paquete->buffer->size), sizeof(int), MSG_WAITALL);
+    paquete->buffer->stream = malloc(paquete->buffer->size);
+    recv(socket, paquete->buffer->stream, paquete->buffer->size, MSG_WAITALL);
+
+    int desplazamiento = 0;
+
+    // PID
+    int pid;
+    memcpy(&pid, paquete->buffer->stream + desplazamiento, sizeof(int));
+    desplazamiento += sizeof(int);
+
+    // Leer marco
+    uint32_t marco_len;
+    memcpy(&marco_len, paquete->buffer->stream + desplazamiento, sizeof(uint32_t));
+    desplazamiento += sizeof(uint32_t);
+
+    char* marco_str = malloc(marco_len + 1);
+    memcpy(marco_str, paquete->buffer->stream + desplazamiento, marco_len);
+    marco_str[marco_len] = '\0';
+    desplazamiento += marco_len;
+
+    int marco = atoi(marco_str);
+
+    // Leer contenido
+    uint32_t pagina_len;
+    memcpy(&pagina_len, paquete->buffer->stream + desplazamiento, sizeof(uint32_t));
+    desplazamiento += sizeof(uint32_t);
+
+    char* contenido = malloc(pagina_len + 1);
+    memcpy(contenido, paquete->buffer->stream + desplazamiento, pagina_len);
+    contenido[pagina_len] = '\0';
+
+    // Validación de límites
+    int direccion_fisica = marco * config_data_memoria.TAM_PAGINA;
+    if (direccion_fisica + pagina_len > config_data_memoria.TAM_MEMORIA) {
+        log_error(logger_memoria, "PID %d intento ACTUALIZAR_MEM fuera de rango!", pid);
+        goto limpiar;
+    }
+
+    // Escribir en memoria principal
+    memcpy(memoria_principal + direccion_fisica, contenido, pagina_len);
+
+    log_info(logger_memoria, "## Actualizar Memoria - PID: %d - Marco: %d - Tamaño: %d - Contenido: %s",
+             pid, marco, pagina_len, contenido);
+
+    // Marcar bit de modificado
+    pthread_mutex_lock(&tabla_mxt);
+    t_nivel_tabla* tabla = dictionary_get(tablas_por_proceso, string_itoa(pid));
+    pthread_mutex_unlock(&tabla_mxt);
+    if (tabla) marcar_modificado_en_tabla(tabla, marco);
+
+    // Enviar OK
+    char* ok = strdup("OK");
+    enviar_paquete_instruccion(socket, ok, logger_memoria, config_data_memoria.RETARDO_MEMORIA);
+
+limpiar:
+    free(marco_str);
+    free(contenido);
+    free(ok);
 }
