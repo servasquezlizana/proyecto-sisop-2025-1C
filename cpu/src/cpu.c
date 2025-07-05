@@ -91,32 +91,58 @@ void canal_memoria()
 }
 
 /* CREACION DE TLB Y CACHE */
+
 void crear_estructuras_tlb_cache()
 {
-    if(tlb_habilitada) TransLookasideBuffer = list_create(); /* TLB */
-    if(cache_habilitada) CACHE = list_create(); /* CACHE */
-    return;
+    if(tlb_habilitada) {
+        TransLookasideBuffer = list_create(); /* TLB */
+    }
+
+    if(cache_habilitada) {
+        // Creamos el array de entradas de caché
+        cache_memoria = malloc(sizeof(cache_entry) * entradas_cache);
+        
+        // Inicializamos todas las entradas como vacías
+        for (int i = 0; i < entradas_cache; i++) {
+            cache_memoria[i].pagina = -1; // -1 indica que la entrada está libre
+            cache_memoria[i].marco = -1;
+            cache_memoria[i].R = 0;
+            cache_memoria[i].M = 0;
+            cache_memoria[i].contenido = NULL;
+        }
+
+        puntero_clock = 0;
+        cache_entradas_ocupadas = 0;
+        log_info(logger_cpu, "Caché de %d entradas creada.", entradas_cache);
+    }
 }
+
 
 /* CICLO DE EJECUCION */
 void cicloDeEjecucion()
 {
-    while(!ciclo)
+    while(1)
     {
+        log_info(logger_cpu, "Esperando PCB del Kernel...");
         pid_pc = NULL;
         pid_pc = (PID_PC*)recibirPaqueteKernel(fd_conexion_server_dispatch);
+        if (pid_pc == NULL) {
+            log_error(logger_cpu, "Se cerró la conexión con Kernel o hubo un error. Terminando CPU.");
+            break; // Salir del bucle si el Kernel se desconecta
+        }
         log_info(logger_cpu, "## %s ## PID: %d - Llego del kernel", identificador, pid_pc->pid);
-
+        ciclo = 1;
         while (ciclo) {    
             log_info(logger_obligatorio_cpu, "## %s ## PID: %d - FETCH - Program Counter: %d", identificador, pid_pc->pid, pid_pc->pc);
             enviarPaqueteMemoria(fd_conexion_server_memoria, P_INSTRUCCION, pid_pc, NULL, NULL);
             char* cmdLine = (char*)recibirPaqueteMemoria(fd_conexion_server_memoria);
             decodeExecute(cmdLine);
             chequeoInterrupcion(pid_pc->pid);
+            free(cmdLine);
         }
-        
+        free(pid_pc);
+        limpiar_cache_por_desalojo();
     }
-
     return;
 }
 
@@ -127,250 +153,49 @@ void decodeExecute(char* cmdLine)
    
     switch(instr_code) {
         case NOOP:
-            log_info(logger_obligatorio_cpu, "## %s ## PID: %d - Ejecutando: %s", identificador, pid_pc->pc, cmd[0]);
+            log_info(logger_obligatorio_cpu, "## %s ## PID: %d - Ejecutando: %s", identificador, pid_pc->pid, cmd[0]);
+            pid_pc->pc++;
             break;
         case WRITE:
-            ejecutar_write(cmd[1], cmd[2]);
-            log_info(logger_obligatorio_cpu, "## %s ## PID: %d - Ejecutando: %s - %s %s", identificador, pid_pc->pc, cmd[0], cmd[1], cmd[2]);
+            ejecutar_operacion_write_read(cmd[1], cmd[2], NULL, WRITE);
+            log_info(logger_obligatorio_cpu, "## %s ## PID: %d - Ejecutando: %s - %s %s", identificador, pid_pc->pid, cmd[0], cmd[1], cmd[2]);
+            pid_pc->pc++;
             break;
         case READ:
-            log_info(logger_obligatorio_cpu, "## %s ## PID: %d - Ejecutando: %s - %s %s", identificador, pid_pc->pc, cmd[0], cmd[1], cmd[2]);
+            ejecutar_operacion_write_read(cmd[1], NULL, cmd[2], READ);
+            log_info(logger_obligatorio_cpu, "## %s ## PID: %d - Ejecutando: %s - %s %s", identificador, pid_pc->pid, cmd[0], cmd[1], cmd[2]);
+            pid_pc->pc++;
             break;
         case GOTO:
-            log_info(logger_obligatorio_cpu, "## %s ## PID: %d - Ejecutando: %s - %s", identificador, pid_pc->pc, cmd[0], cmd[1]);
+            log_info(logger_obligatorio_cpu, "## %s ## PID: %d - Ejecutando: %s - %s", identificador, pid_pc->pid, cmd[0], cmd[1]);
             pid_pc->pc = strtoul(cmd[1], NULL, 10);
             break;
         default:
-            log_info(logger_obligatorio_cpu, "## %s ## PID: %d - Ejecutando: %s - %s", identificador, pid_pc->pc, cmd[0], cmd[1]);
+            log_info(logger_obligatorio_cpu, "## %s ## PID: %d - Ejecutando: %s - %s", identificador, pid_pc->pid, cmd[0], cmd[1]);
             enviarPaqueteKernel(fd_conexion_server_dispatch, SYSCALL, cmdLine);
             if(cache_habilitada) actualizar_memoria();
-            pid_pc->pc++;
             ciclo = 0;
+            if(instr_code != EXIT) pid_pc->pc++;
             break;
     }
     string_array_destroy(cmd);
     return;
 }
 
-void ejecutar_write(char* direccion_logica, char* datos)
+void ejecutar_operacion_write_read(char* direccion_logica, char* datos, char* tamanio, int caso)
 {
-    int desplazamiento = 0, pagina = 0, caso = 0;
-    char* d_logica = DL_string((int)strtoul(direccion_logica, NULL, 10), &desplazamiento, &pagina);
+    /* ETAPA 1: OBTENER DIRECCIÓN FÍSICA (TRADUCCIÓN) */
+    int direccion_logica_int = atoi(direccion_logica);
 
-    if (admin_cache(pagina) < 0){ caso = 1;} else if (admin_tlb(pagina) > 0){ caso = 2;}
+    // Calcular nro_pagina y desplazamiento a partir de la dirección lógica.
+    int indice = -1, nro_pagina = -1, desplazamiento = -1, nro_marco = -1;
+    
+    nro_pagina = (int)floor(direccion_logica_int / tam_pags);
+    desplazamiento = (int)floor(direccion_logica_int % tam_pags);
 
-    switch (caso)
-    {
-    case 1: /* ENCUENTRA EN CACHE */ 
-            cache* elemento_cache = _find_cache_by_page(CACHE, pagina);
-            char* contenido = elemento_cache->contenido;
-            char* parte_a_reemplazar = string_substring(contenido, desplazamiento, string_length(datos));
-            char* contenido_nuevo = string_replace(contenido, datos, parte_a_reemplazar);
-            char* copia_contenido = contenido;
-            elemento_cache->contenido = contenido_nuevo;
-            free(parte_a_reemplazar);
-            free(copia_contenido);
-            
-            char *marco3;
-            tlb *elemento_tlb2 = _find_marco_by_page(TransLookasideBuffer, pagina);
-
-            if (elemento_tlb2 == NULL)
-            {
-                enviarPaqueteMemoria(fd_conexion_server_memoria, MARCO, d_logica, NULL, NULL);
-                marco3 = recibirPaqueteMemoria(fd_conexion_server_memoria);
-            }else
-            { 
-                marco3 = string_duplicate(elemento_tlb2->marco);
-                if (!memcmp(reemplazo_tlb,"LRU", 3))
-                {
-                    tlb* elemento_removido = (tlb*)list_remove(TransLookasideBuffer, _index_entrada_tlb(elemento_tlb2));
-                    list_add(TransLookasideBuffer, elemento_removido);
-                }
-            }
-
-            if(tlb_habilitada){ tlb_w(pagina, marco3); }/* TLB habilitada, guardo el marco con la pagina */
-
-            string_append(&marco3, "/");
-            string_append(&marco3, string_itoa(desplazamiento));
-
-            log_info(logger_obligatorio_cpu, "## %s ## PID: %d - Acción: ESCRITURA - Dirección Física: %s - Valor: %s", identificador, pid_pc->pid, quitar_barras_y_concatenar(marco3), datos);
-
-        break;
-
-    case 2: /* NO ENCUENTRA EN CACHE, SI EN TLB */
-            int caso = PAG_COMPLETA;
-            char *pagina_completa;
-            tlb *elemento_tlb = _find_marco_by_page(TransLookasideBuffer, pagina);
-            char *marco = string_duplicate(elemento_tlb->marco);
-
-            string_append(&marco, "/");
-            string_append(&marco, string_itoa(desplazamiento)); /*marco se convierte df*/
-            
-            if(!cache_habilitada){ caso = W_MEM; }  /*  cache deshabilitada, mem hace el correspondiente read o write envio a mem df y datos */
-
-            enviarPaqueteMemoria(fd_conexion_server_memoria, caso, marco, datos, NULL);
-
-            if (!cache_habilitada){ recibirOKMemoria(fd_conexion_server_memoria); 
-            }else
-            {
-                pagina_completa = (char*)recibirPaqueteMemoria(fd_conexion_server_memoria);
-                char* parte_a_reemplazar = string_substring(pagina_completa, desplazamiento, string_length(datos));
-                char* pagina_modificada = string_replace(pagina_completa, datos, parte_a_reemplazar);
-                mem_cache_w(pagina, pagina_modificada);
-                free(parte_a_reemplazar);
-                free(pagina_completa);
-            }
-
-            if (!memcmp(reemplazo_tlb,"LRU", 3))
-            {
-                tlb* elemento_removido = (tlb*)list_remove(TransLookasideBuffer, _index_entrada_tlb(elemento_tlb));
-                list_add(TransLookasideBuffer, elemento_removido);
-            }
-
-            free(marco);
-            log_info(logger_obligatorio_cpu, "## %s ## PID: %d - Acción: ESCRITURA - Dirección Física: %s - Valor: %s", identificador, pid_pc->pid, quitar_barras_y_concatenar(marco), datos);
-        break;
-
-    case 0: /* NO ENCUENTRA PAGINA EN LA CACHE NI EN LA TLB */
-            int caso2 = PAG_COMPLETA;
-            char *pagina_completa2;
-            enviarPaqueteMemoria(fd_conexion_server_memoria, MARCO, d_logica, NULL, NULL);
-            char *marco2 = recibirPaqueteMemoria(fd_conexion_server_memoria);
-
-            string_append(&marco2, "/");
-            string_append(&marco2, string_itoa(desplazamiento)); /*marco se convierte df*/
-            
-            if(!cache_habilitada){ caso2 = W_MEM; } /*  cache deshabilitada, mem hace el correspondiente read o write envio a mem df y datos */ 
-
-            enviarPaqueteMemoria(fd_conexion_server_memoria, caso2, marco2, datos, NULL);
-
-            if (!cache_habilitada){ recibirOKMemoria(fd_conexion_server_memoria);
-            }else
-            {
-                pagina_completa2 = (char*)recibirPaqueteMemoria(fd_conexion_server_memoria);
-                char* parte_a_reemplazar = string_substring(pagina_completa2, desplazamiento, string_length(datos));
-                char* pagina_modificada = string_replace(pagina_completa2, datos, parte_a_reemplazar);
-                mem_cache_w(pagina, pagina_modificada);
-                free(parte_a_reemplazar);
-                free(pagina_completa2);
-            }
-
-            if(tlb_habilitada){ tlb_w(pagina, marco2); }/* TLB habilitada, guardo el marco con la pagina */
-
-            log_info(logger_obligatorio_cpu, "## %s ## PID: %d - Acción: Lectura - Dirección Física: %s - Valor: %s", identificador, pid_pc->pid, quitar_barras_y_concatenar(marco2), datos);
-        break;
-    default:
-        break;
-    }
-}
-
-void ejecutar_read(char* direccion_logica, char* tamanio)
-{
-    int desplazamiento = 0, pagina = 0, caso = 0;
-    char* d_logica = DL_string((int)strtoul(direccion_logica, NULL, 10), &desplazamiento, &pagina);
-
-    if (admin_cache(pagina) < 0){ caso = 1;} else if (admin_tlb(pagina) > 0){ caso = 2;}
-
-    switch (caso)
-    {
-    case 1: /* ENCUENTRA EN CACHE */
-            char *marco3;
-            cache* elemento_cache = _find_cache_by_page(CACHE, pagina);
-            char* contenido = elemento_cache->contenido;
-            char* parte_a_leer = string_substring(contenido, desplazamiento, atoi(tamanio));
-
-            tlb *elemento_tlb2 = _find_marco_by_page(TransLookasideBuffer, pagina);
-
-            if (elemento_tlb2 == NULL)
-            {
-                enviarPaqueteMemoria(fd_conexion_server_memoria, MARCO, d_logica, NULL, NULL);
-                marco3 = recibirPaqueteMemoria(fd_conexion_server_memoria);
-            }else
-            {
-                marco3 = string_duplicate(elemento_tlb2->marco);
-                if (!memcmp(reemplazo_tlb,"LRU", 3))
-                {
-                    tlb* elemento_removido = (tlb*)list_remove(TransLookasideBuffer, _index_entrada_tlb(elemento_tlb2));
-                    list_add(TransLookasideBuffer, elemento_removido);
-                }
-            }
-
-            string_append(&marco3, "/");
-            string_append(&marco3, string_itoa(desplazamiento)); /*marco se convierte df*/
-
-            log_info(logger_obligatorio_cpu, "## %s ## PID: %d - Acción: Lectura - Dirección Física: %s - Valor: %s", identificador, pid_pc->pid, quitar_barras_y_concatenar(marco3), parte_a_leer);
-            free(parte_a_leer);
-        break;
-
-    case 2: /* NO ENCUENTRA EN CACHE, SI EN TLB */
-            int caso = PAG_COMPLETA;
-            char *pagina_completa;
-            tlb *elemento_tlb = _find_marco_by_page(TransLookasideBuffer, pagina);
-            char *marco = string_duplicate(elemento_tlb->marco);
-
-            if(!cache_habilitada)
-            { /*  cache deshabilitada, mem hace el correspondiente read o write envio a mem df y datos */ 
-            string_append(&marco, "/");
-            string_append(&marco, string_itoa(desplazamiento)); /*marco se convierte df*/
-            caso = R_MEM;
-            }
-
-            enviarPaqueteMemoria(fd_conexion_server_memoria, caso, marco, tamanio, NULL);
-
-            if (!cache_habilitada){recibirOKMemoria(fd_conexion_server_memoria);}
-            else
-            {
-                pagina_completa = (char*)recibirPaqueteMemoria(fd_conexion_server_memoria);
-                mem_cache_w(pagina, pagina_completa);
-            }
-
-            if (!memcmp(reemplazo_tlb,"LRU", 3))
-            {
-                tlb* elemento_removido = (tlb*)list_remove(TransLookasideBuffer, _index_entrada_tlb(elemento_tlb));
-                list_add(TransLookasideBuffer, elemento_removido);
-            }
-        break;
-
-    case 0: /* NO ENCUENTRA PAGINA EN LA CACHE NI EN LA TLB */
-            int caso2 = PAG_COMPLETA;
-            char *pagina_completa2_parte_a_leer;
-            enviarPaqueteMemoria(fd_conexion_server_memoria, MARCO, d_logica, NULL, NULL);
-            char *marco2 = recibirPaqueteMemoria(fd_conexion_server_memoria);
-            
-            char *marco2_dup = string_duplicate(marco2);
-            string_append(&marco2_dup, "/");
-            string_append(&marco2_dup, string_itoa(desplazamiento)); /*marco se convierte df*/
-
-            if(!cache_habilitada){ caso2 = R_MEM; } /*  cache deshabilitada, mem hace el correspondiente read o write envio a mem df y datos */ 
-        
-            enviarPaqueteMemoria(fd_conexion_server_memoria, caso2, marco2_dup, tamanio, NULL);
-
-            pagina_completa2_parte_a_leer = (char*)recibirPaqueteMemoria(fd_conexion_server_memoria);
-
-            char* parte_a_leer1;
-
-            if (cache_habilitada) /* CACHE habilitada guardo la pagina */
-            {
-                mem_cache_w(pagina, pagina_completa2_parte_a_leer);
-                parte_a_leer1 = string_substring(pagina_completa2_parte_a_leer, desplazamiento, atoi(tamanio));
-            } 
-            else parte_a_leer1 = string_substring(pagina_completa2_parte_a_leer, desplazamiento, atoi(tamanio));
-            
-            if(tlb_habilitada){ tlb_w(pagina, marco2); }/* TLB habilitada, guardo el marco con la pagina */
-               
-            log_info(logger_obligatorio_cpu, "## %s ## PID: %d - Acción: Lectura - Dirección Física: %s - Valor: %s", identificador, pid_pc->pid, quitar_barras_y_concatenar(marco2), parte_a_leer1);
-
-        break;    
-    }
-}
-
-/* Recrear DL para Mem o CACHE */
-char* DL_string(int direccion_logica, int* nro_pagina, int* desplazamiento)
-{
-    int indice = 0;
-    *nro_pagina = (int)floor(direccion_logica / tam_pags);
-    *desplazamiento = (int)floor(direccion_logica / tam_pags);
+    tlb* entrada_tlb = NULL;
     char* direccion_logica_char = string_new();
+
     for (size_t X = 1; X <= cant_niveles; X++)
     {   
         int potencia = (int)pow(cant_entradas_tabla, (cant_niveles - X));
@@ -379,31 +204,146 @@ char* DL_string(int direccion_logica, int* nro_pagina, int* desplazamiento)
         string_append(&direccion_logica_char, "/");
         indice = 0;
     }
+    
     char* desplazamiento_char = string_itoa((*desplazamiento));
     string_append(&direccion_logica_char, string_itoa((*desplazamiento)));
-    free(desplazamiento_char);   
-    return direccion_logica_char;
-}
+    free(desplazamiento_char);
 
-/* Translation Lookside Buffer */
-int admin_tlb(int pagina)
-{
-    if(!tlb_habilitada) return 1; /* TLB DESHABILITADA */
-    if(list_is_empty(TransLookasideBuffer)) return 2; /* TLB VACIA */
+    char* marco_str; = string_new();
 
-    tlb* entrada_en_tlb= _find_marco_by_page(TransLookasideBuffer, pagina);
+    /* Translation Lookside Buffer */
+    if (tlb_habilitada) {
+        tlb* entrada_en_tlb = _find_marco_by_page(TransLookasideBuffer, nro_pagina);
+        if (entrada_en_tlb != NULL) // TLB HIT
+        {
+            log_info(logger_obligatorio_cpu, "PID: %d - TLB HIT - Pagina: %d", pid_pc->pid, nro_pagina);
+            marco_str = string_duplicate(entrada_tlb->marco);
+            if (!strcmp(reemplazo_tlb, "LRU")) {
+                bool _has_page(void* ptr) {
+                    tlb* entry = (tlb*) ptr;
+                    return string_contains(entry->pag, nro_pagina);
+                }
+                tlb* elemento_removido = list_remove_by_condition(TransLookasideBuffer, _has_page);
+                list_add(TransLookasideBuffer, elemento_removido);
+            }
+        }else { // TLB MISS
+            log_info(logger_obligatorio_cpu, "PID: %d - TLB MISS - Pagina: %d", pid_pc->pid, nro_pagina);
+            enviarPaqueteMemoria(fd_conexion_server_memoria, MARCO, direccion_logica_char, NULL, NULL);
+            marco_str = (char*)recibirPaqueteMemoria(fd_conexion_server_memoria);
+            
+            //Actualizar TLB    
+            tlb_w(nro_pagina, string_duplicate(marco_str));
+        }
+        nro_marco = atoi(marco_str); // Tengo el número de marco físico
+        log_info(logger_obligatorio_cpu, "PID: %d - OBTENER MARCO - Página: %d - Marco: %d", pid_pc->pid, nro_pagina, nro_marco);
+    }else{
+            enviarPaqueteMemoria(fd_conexion_server_memoria, MARCO, direccion_logica_char, NULL, NULL);
+            marco_str = (char*)recibirPaqueteMemoria(fd_conexion_server_memoria);
+            nro_marco = atoi(marco_str); // Tengo el número de marco físico
+            log_info(logger_obligatorio_cpu, "PID: %d - OBTENER MARCO - Página: %d - Marco: %d", pid_pc->pid, nro_pagina, nro_marco);
+    }
+    
+    // ETAPA 2: ACCEDER A LOS DATOS
 
-    if (entrada_en_tlb != NULL) return -3; /* ENCUENTRA ENTRADA */
+    int indice_cache = -1;
 
-    /*  LLEGA HASTA ACA CUANDO entrada_en_tlb == NULL, por ende
-        NO ENCUENTRA LA ENTRADA, SE FIJA SI LA TLB ESTA LLENA PARA
-        REEMPLAZAR UNA ENTRADA VIEJA POR LA NUEVA ENTRADA QUE PREGUNTO */
-    if (list_size(TransLookasideBuffer) == entradas_cache){
-        if (!memcmp(reemplazo_tlb,"FIFO", 4)) return 4; 
-        if (!memcmp(reemplazo_tlb,"LRU", 3)) return 5;
+    char* df_log = armar_df_string(nro_marco, desplazamiento);
+
+    /* Cache */
+    if(cache_habilitada){ //CACHE HABILITADA
+        int indice_cache = find_pagina_in_cache(nro_pagina);
+
+        if (indice_cache != -1)
+        { // CACHE HIT
+            log_info(logger_obligatorio_cpu, "PID: %d - Cache ADD - Pagina: %d", pid_pc->pid, nro_pagina);
+            // La página ya está en caché, la actualizamos.
+            char* contenido_actual = cache_memoria[indice_cache].contenido;
+
+            if(caso == READ){
+                char* contenido_leido = string_substring(contenido_actual, desplazamiento, atoi(tamanio));
+                printf("%s\n", contenido_leido);
+                log_info(logger_obligatorio_cpu, "## %s ## PID: %d - Acción: Lectura - Dirección Física: %s - Valor: %s", identificador, pid_pc->pid, df_log, contenido_leido);
+                free(contenido_leido);
+            }else if(caso == WRITE){
+                log_info(logger_obligatorio_cpu, "## %s ## PID: %d - Acción: ESCRITURA - Dirección Física: %s - Valor: %s", identificador, pid_pc->pid, df_log, datos);
+
+                // Aquí debes modificar el contenido en el desplazamiento correcto
+                memcpy(contenido_actual + desplazamiento, datos, strlen(datos));
+                cache_memoria[indice_cache].M = 1; // Fue modificada
+            }
+
+            cache_memoria[indice_cache].R = 1; // Fue referenciada
+
+        } else { // CACHE MISS
+            log_info(logger_obligatorio_cpu, "PID: %d - Cache Miss - Pagina: %d", pid_pc->pid, nro_pagina);
+
+            // 1. Pedir la página completa a memoria
+            enviarPaqueteMemoria(fd_conexion_server_memoria, PAG_COMPLETA, (void*)&nro_marco, NULL, NULL);
+            char* pagina_completa = (char*)recibirPaqueteMemoria(fd_conexion_server_memoria);
+
+            if(caso == READ){
+                char* contenido_leido = string_substring(pagina_completa, desplazamiento, atoi(tamanio));
+                printf("%s\n", contenido_leido);
+                log_info(logger_obligatorio_cpu, "## %s ## PID: %d - Acción: Lectura - Dirección Física: %s - Valor: %s", identificador, pid_pc->pid, df_log, contenido_leido);
+                free(contenido_leido);
+            }else if(caso == WRITE){
+                log_info(logger_obligatorio_cpu, "## %s ## PID: %d - Acción: ESCRITURA - Dirección Física: %s - Valor: %s", identificador, pid_pc->pid, df_log, datos);
+
+                // Aquí modificamos el contenido de la pagina en el desplazamiento correcto
+                memcpy(pagina_completa + desplazamiento, datos, strlen(datos));
+            }
+
+            // 3. Encontrar un lugar en la caché para guardarla
+            int indice_destino = -1;
+            if (cache_entradas_ocupadas < entradas_cache) {
+                // Hay espacio libre
+                indice_destino = cache_entradas_ocupadas;
+                cache_entradas_ocupadas++;
+            } else {
+                // No hay espacio, hay que reemplazar
+                if (strcmp(reemplazo_cache, "CLOCK") == 0) {
+                    indice_destino = find_victim_clock();
+                } else { // CLOCK-M
+                    indice_destino = find_victim_clock_m();
+                }
+                // Antes de sobreescribir, verificar si la víctima está sucia
+                escribir_pagina_sucia_a_memoria(indice_destino);
+                free(cache_memoria[indice_destino].contenido); // Liberar contenido viejo
+            }
+
+            // 4. Guardar la nueva página en la caché
+            log_info(logger_obligatorio_cpu, "PID: %d - Cache Add - Pagina: %d", pid_pc->pid, nro_pagina);
+            cache_memoria[indice_destino].pagina = nro_pagina;
+            cache_memoria[indice_destino].marco = nro_marco;
+            cache_memoria[indice_destino].contenido = pagina_completa;
+            cache_memoria[indice_destino].R = 1; // Recién cargada y referenciada
+
+            if (caso == WRITE) {
+                cache_memoria[indice_destino].M = 1;
+            } else { // caso READ
+                cache_memoria[indice_destino].M = 0; // Se cargó por una lectura, no está modificada.
+            }
+
+        }
+    }else{ //CACHE DESHABILITADA
+        if(caso == READ){
+            enviarPaqueteMemoria(fd_conexion_server_memoria, R_MEM, df_log, tamanio);
+            char* pagina_leida = (char*)recibirPaqueteMemoria(fd_conexion_server_memoria);
+            printf("%s\n", pagina_leida);
+            log_info(logger_obligatorio_cpu, "## %s ## PID: %d - Acción: Lectura - Dirección Física: %s - Valor: %s", identificador, pid_pc->pid, df_log, pagina_leida);
+            free(pagina_leida);
+        }else if(caso == WRITE){
+            log_info(logger_obligatorio_cpu, "## %s ## PID: %d - Acción: ESCRITURA - Dirección Física: %s - Valor: %s", identificador, pid_pc->pid, df_log, datos);
+            enviarPaqueteMemoria(fd_conexion_server_memoria, W_MEM, df_log, datos);
+            recibirOKMemoria(fd_conexion_server_memoria);
+
+        }
     }
 
-    return 0; 
+free(df_log);
+free(marco_str);
+free(direccion_logica_char);
+return;
 }
 
 void tlb_w(int pagina, char* marco)
@@ -433,63 +373,93 @@ void tlb_w(int pagina, char* marco)
     return;
 }
 
-/* Cache */
-int admin_cache(int pagina)
-{
-    if(!cache_habilitada) return 1; /* CACHE DESHABILITADA */
-    if(list_is_empty(CACHE)) return 2; /* CACHE VACIA */
-
-    cache* entrada_en_cache = _find_cache_by_page(CACHE, pagina);
-
-    if (entrada_en_cache != NULL) return -3; /* ENCUENTRA ENTRADA */
-
-    /*  LLEGA HASTA ACA CUANDO entrada_en_cache == NULL, por ende
-        NO ENCUENTRA LA ENTRADA, SE FIJA SI LA CACHE ESTA LLENA PARA
-        REEMPLAZAR UNA ENTRADA VIEJA POR LA NUEVA ENTRADA QUE PREGUNTO */
-    if (list_size(CACHE) == entradas_cache){
-        if (!memcmp(reemplazo_cache,"CLOCK-M", 7)) return 4; 
-        if (!memcmp(reemplazo_cache,"CLOCK", 5)) return 5;
+// Escribe una página sucia de la caché a la memoria principal.
+static void escribir_pagina_sucia_a_memoria(int indice_victima) {
+    if (cache_memoria[indice_victima].M == 1) {
+        log_info(logger_obligatorio_cpu, "PID: %d - Memory Update - Página: %d - Frame: %d", pid_pc->pid, cache_memoria[indice_victima].pagina, cache_memoria[indice_victima].marco);
+        
+        // Aquí asumimos que tienes un opcode ACTUALIZAR_PAG_COMPLETA que espera PID, marco y contenido.
+        enviarPaqueteMemoria(fd_conexion_server_memoria, ACTUALIZAR_MEM, &(pid_pc->pid), &(cache_memoria[indice_victima].marco), cache_memoria[indice_victima].contenido);
+        recibirOKMemoria(fd_conexion_server_memoria); // Esperar confirmación
     }
-
-    return 0; /* HAY ESPACIO EN LA CACHE, SE PUEDE AGREGAR UN NUEVA ENTRADA TRANQUILAMENTE */
+return;
 }
 
-void mem_cache_w(int pagina, char* datos)
-{
-    cache* entrada_cache = malloc(sizeof(cache));
-    int cache_code = admin_cache(pagina);
-    switch (cache_code)
-    {
-    case 0:
-    case 2:
-        /* CARGO UNA NUEVA ENTRADA EN CACHE */
-        agrego_entrada_cache(entrada_cache, pagina, datos);
-        break;
-    case 1:
-        /* CACHE DESHABILITADA */
-        break;
-    case -3:
-        entrada_cache = _find_cache_by_page(CACHE, pagina);
-        entrada_cache->contenido = datos;
-        entrada_cache->M = 1;
-        entrada_cache->R = 1;
-        break;
-    case 4:
-        reemplazarEntrada(4);
-        /* CARGO UNA NUEVA ENTRADA EN CACHE */
-        agrego_entrada_cache(entrada_cache, pagina, datos);
-        break;
-    case 5:
-        reemplazarEntrada(5);
-
-        /* CARGO UNA NUEVA ENTRADA EN CACHE */
-        agrego_entrada_cache(entrada_cache, pagina, datos);        
-        break;
-    default:
-        break;
+// Encuentra una víctima usando el algoritmo CLOCK.
+static int find_victim_clock() {
+    while(1) { // El puntero dará vueltas hasta encontrar una víctima
+        if (cache_memoria[puntero_clock].R == 0) {
+            // Víctima encontrada
+            int indice_victima = puntero_clock;
+            puntero_clock = (puntero_clock + 1) % entradas_cache; // Avanzar puntero para la próxima vez
+            return indice_victima;
+        } else {
+            // Dar una segunda oportunidad
+            cache_memoria[puntero_clock].R = 0;
+            puntero_clock = (puntero_clock + 1) % entradas_cache; // Avanzar puntero
+        }
     }
-    return;
 }
+
+// Encuentra una víctima usando el algoritmo CLOCK-M.
+static int find_victim_clock_m() {
+    // Primera vuelta: buscando (R=0, M=0)
+    for (int i = 0; i < entradas_cache; i++) {
+        if (cache_memoria[puntero_clock].R == 0 && cache_memoria[puntero_clock].M == 0) {
+            int indice_victima = puntero_clock;
+            puntero_clock = (puntero_clock + 1) % entradas_cache;
+            return indice_victima;
+        }
+        puntero_clock = (puntero_clock + 1) % entradas_cache;
+    }
+
+    // Segunda vuelta: buscando (R=0, M=1) y poniendo R=0
+    while(1) {
+        if (cache_memoria[puntero_clock].R == 0 && cache_memoria[puntero_clock].M == 1) {
+             int indice_victima = puntero_clock;
+            puntero_clock = (puntero_clock + 1) % entradas_cache;
+            return indice_victima;
+        }
+        cache_memoria[puntero_clock].R = 0;
+        puntero_clock = (puntero_clock + 1) % entradas_cache;
+    }
+}
+
+// Escribe todas las páginas sucias a memoria. Útil al desalojar un proceso o terminar.
+void flush_cache_a_memoria() {
+    if(!cache_habilitada) return;
+    
+    log_info(logger_cpu, "Haciendo flush de la caché a memoria...");
+    for(int i = 0; i < entradas_cache; i++) {
+        if(cache_memoria[i].pagina != -1) { // Si la entrada está en uso
+            escribir_pagina_sucia_a_memoria(i);
+        }
+    }
+}
+
+// Debes llamar a flush_cache_a_memoria() y luego limpiar la caché
+// cuando un proceso es desalojado. Podrías crear una función para eso.
+void limpiar_cache_por_desalojo() {
+    if (!cache_habilitada) return;
+
+    flush_cache_a_memoria();
+
+    // Marcar todas las entradas como libres
+    for (int i = 0; i < entradas_cache; i++) {
+        if (cache_memoria[i].contenido != NULL) {
+            free(cache_memoria[i].contenido);
+        }
+        cache_memoria[i].pagina = -1;
+        cache_memoria[i].marco = -1;
+        cache_memoria[i].R = 0;
+        cache_memoria[i].M = 0;
+        cache_memoria[i].contenido = NULL;
+    }
+    puntero_clock = 0;
+    cache_entradas_ocupadas = 0;
+    log_info(logger_cpu, "Caché limpiada por desalojo de proceso.");
+}
+
 
 /*SENDS*/
 void enviarHandshake_CPU(int respuestaEsperada, int fd_conexion)
@@ -510,10 +480,8 @@ void enviarPaqueteMemoria(int fd_conexion, int instruccion, void* valoresAEnviar
     t_buffer* buffer = malloc(sizeof(t_buffer));
     int desplazamiento = 0;
     
-    
     switch (instruccion)
     {
-    case ACTUALIZAR_PC:
     case P_INSTRUCCION:
         PID_PC* valores = (PID_PC*)valoresAEnviar;
         buffer->size = 2 * sizeof(uint32_t);
@@ -527,8 +495,10 @@ void enviarPaqueteMemoria(int fd_conexion, int instruccion, void* valoresAEnviar
         int direccion_fisica1_length = strlen(direccion_fisica1);
         char* tamanio = (char*) masValores;
         int tamanio_length = strlen(tamanio);
-        buffer->size = 2 * sizeof(uint32_t) + direccion_fisica1_length + tamanio_length;
+        buffer->size = 3 * sizeof(uint32_t) + direccion_fisica1_length + tamanio_length;
         buffer->stream = malloc(buffer->size);
+        memcpy(buffer->stream + desplazamiento, &(valores->pid), sizeof(int));
+        desplazamiento += sizeof(int);
         memcpy(buffer->stream + desplazamiento, &direccion_fisica1_length, sizeof(uint32_t));
         desplazamiento += sizeof(uint32_t);
         memcpy(buffer->stream + desplazamiento, direccion_fisica1, direccion_fisica1_length);
@@ -544,8 +514,10 @@ void enviarPaqueteMemoria(int fd_conexion, int instruccion, void* valoresAEnviar
         int direccion_fisica2_length = strlen(direccion_fisica2);
         char* datos = (char*) masValores;
         int datos_length = strlen(datos);
-        buffer->size = 2 * sizeof(uint32_t) + direccion_fisica2_length + datos_length;
+        buffer->size = 3 * sizeof(uint32_t) + direccion_fisica2_length + datos_length;
         buffer->stream = malloc(buffer->size);
+        memcpy(buffer->stream + desplazamiento, &(valores->pid), sizeof(int));
+        desplazamiento += sizeof(int);
         memcpy(buffer->stream + desplazamiento, &direccion_fisica2_length, sizeof(uint32_t));
         desplazamiento += sizeof(uint32_t);
         memcpy(buffer->stream + desplazamiento, direccion_fisica2, direccion_fisica2_length);
@@ -575,23 +547,19 @@ void enviarPaqueteMemoria(int fd_conexion, int instruccion, void* valoresAEnviar
         memcpy(buffer->stream + desplazamiento, direccion_logica, direccion_logica_length);
         break;
     case ACTUALIZAR_MEM:
-        char* marco = (char *) valoresAEnviar;
-        int marco_length = strlen(marco);
-        char* pagina = (char*) masValores;
-        int pagina_length = strlen(pagina);
-        buffer->size = 2 * sizeof(uint32_t) + marco_length + pagina_length;
+        int* pid = (int*) valoresAEnviar;
+        int* marco = (int*) masValores;
+        char* contenido = (char*) yMasValores;
+        int contenido_length = tam_pags;
+        buffer->size = 3 * sizeof(uint32_t) + contenido_length;
         buffer->stream = malloc(buffer->size);
-        memcpy(buffer->stream + desplazamiento, &marco_length, sizeof(uint32_t));
+        memcpy(buffer->stream + desplazamiento, pid, sizeof(uint32_t));
         desplazamiento += sizeof(uint32_t);
         memcpy(buffer->stream + desplazamiento, marco, marco_length);
-        desplazamiento += marco_length;
-        memcpy(buffer->stream + desplazamiento, &pagina_length, sizeof(uint32_t));
         desplazamiento += sizeof(uint32_t);
-        memcpy(buffer->stream + desplazamiento, pagina, pagina_length);
-        free(marco);
-        free(pagina);
-        break;
-    default:
+        memcpy(buffer->stream + desplazamiento, &contenido_length, sizeof(uint32_t));
+        desplazamiento += sizeof(uint32_t);
+        memcpy(buffer->stream + desplazamiento, contenido, contenido_length);
         break;
     }
 
@@ -620,19 +588,6 @@ void enviarPaqueteMemoria(int fd_conexion, int instruccion, void* valoresAEnviar
     //free(buffer);
 }
 
-void actualizar_memoria()
-{
-    t_list_iterator* iterator = list_iterator_create(CACHE);
-    while(list_iterator_has_next(iterator)) {
-        cache* element = (cache*)list_iterator_next(iterator);
-        enviarPaqueteMemoria(fd_conexion_server_memoria, ACTUALIZAR_MEM, &element->pagina, &element->contenido, NULL);
-        recibirOKMemoria(fd_conexion_server_memoria);
-    }
-    list_iterator_destroy(iterator);
-    list_clean_and_destroy_elements(CACHE, (void*)entrada_destroy);
-    return;
-}
-
 void enviarPaqueteKernel(int fd_conexion, int instruccion, void* valoresAEnviar)
 {
     t_buffer* buffer = malloc(sizeof(t_buffer));
@@ -647,8 +602,7 @@ void enviarPaqueteKernel(int fd_conexion, int instruccion, void* valoresAEnviar)
             int cmdLine_length = strlen(cmdLine);
             memcpy(buffer->stream + desplazamiento, &cmdLine_length, sizeof(uint32_t));
             desplazamiento += sizeof(uint32_t);
-            memcpy(buffer->stream + desplazamiento, cmdLine, strlen(cmdLine));
-            free(cmdLine);        
+            memcpy(buffer->stream + desplazamiento, cmdLine, strlen(cmdLine));   
             break;
         case INTERRUPCION:
             PID_PC* valores = (PID_PC*)valoresAEnviar;
@@ -666,13 +620,6 @@ void enviarPaqueteKernel(int fd_conexion, int instruccion, void* valoresAEnviar)
             memcpy(buffer->stream + desplazamiento, &cpu_id_length, sizeof(uint32_t));
             desplazamiento += sizeof(uint32_t);
             memcpy(buffer->stream + desplazamiento, cpu_id, cpu_id_length);
-            break;
-        case INTERRUPCION:
-            int pid;
-            *pid = (int*)valoresAEnviar;
-            buffer->size = sizeof(uint32_t);
-            buffer->stream = malloc(buffer->size);
-            memcpy(buffer->stream + desplazamiento, &pid, sizeof(uint32_t));
             break;
     }
     
@@ -750,7 +697,7 @@ void* recibirPaqueteKernel(int unSocket)
         int pid;
         memcpy(&pid, streamAux, sizeof(int));
         valores = *pid;
-        break;    
+        break;  
     default:
         perror("OPCODE INVALIDO");
         break;
@@ -855,7 +802,7 @@ void chequeoInterrupcion(int pid)
     if (interrupcionRecibida == pid && ciclo != 0)
     {
         log_info(logger_obligatorio_cpu, "## Llega interrupción al puerto Interrupt");
-        enviarPaqueteKernel(fd_conexion_server_interrupt, INTERRUPCION, interrupcionRecibida);
+        enviarPaqueteKernel(fd_conexion_server_interrupt, INTERRUPCION, pid_pc);
         if(cache_habilitada) actualizar_memoria();
         ciclo = 0;
     }
@@ -869,115 +816,34 @@ void terminar_programa()
     liberar_conexion(fd_conexion_server_memoria, logger_cpu);
     liberar_conexion(fd_conexion_server_dispatch, logger_cpu);
     liberar_conexion(fd_conexion_server_interrupt, logger_cpu);
+
+    if (cache_habilitada) {
+    flush_cache_a_memoria(); // Escribir datos sucios antes de terminar
+        for (int i = 0; i < entradas_cache; i++) {
+            if (cache_memoria[i].contenido != NULL) {
+                free(cache_memoria[i].contenido);
+            }
+        }
+    free(cache_memoria);
+    }
+
     log_destroy(logger_cpu);
     log_destroy(logger_obligatorio_cpu);
 	config_destroy(config_cpu);
 }
 
 /* EXTRAS */
-char* quitar_barras_y_concatenar(char* stringg)
-{
-    // Paso 1: dividir el string en partes usando "/"
-    char** partes = string_split(stringg, "/");
-
-    // Paso 2: crear un nuevo string vacío para ir concatenando
-    char* resultado = string_new();
-
-    // Paso 3: recorrer las partes y concatenar
-    for (int i = 0; partes[i] != NULL; i++) {
-        string_append(&resultado, partes[i]);
-    }
-
-    // Paso 4: liberar el array de strings
-    string_array_destroy(partes);
-
-    // Paso 5: devolver el resultado final
-    return resultado;
-}
-
 instruction_code getInstructionCode(char* instr)
 {
     if (strcmp(instr, "NOOP") == 0) return NOOP;
     else if (strcmp(instr, "READ") == 0) return READ;
     else if (strcmp(instr, "WRITE") == 0) return WRITE;
-    else if (strcmp(instr, "READ") == 0) return READ;
     else if (strcmp(instr, "GOTO") == 0) return GOTO;
-    else if (strcmp(instr, "IO") == 0) return IO;
     else if (strcmp(instr, "INIT_PROC") == 0) return INIT_PROC;
     else if (strcmp(instr, "DUMP_MEMORY") == 0) return DUMP_MEMORY;
     else if (strcmp(instr, "IO") == 0) return IO;
     else if (strcmp(instr, "EXIT") == 0) return EXIT;
     return -1;  // Caso por defecto para una instrucción no válida
-}
-
-void reemplazarEntrada(int caso)
-{
-    cache* entradaNULL = NULL;
-    cache* entrada_reemplazar = _find_for_reemplazo(CACHE, caso);
-
-    if(entrada_reemplazar == entradaNULL)
-    {
-        t_list_iterator* iterator = list_iterator_create(CACHE);
-        while (list_iterator_has_next(iterator))
-        {
-            cache* element = (cache*)list_iterator_next(iterator);
-            element->R = 0;
-        }
-        list_iterator_destroy(iterator);
-    }
-    entrada_reemplazar = _find_for_reemplazo(CACHE, caso);
-    enviarPaqueteMemoria(fd_conexion_server_memoria, ACTUALIZAR_MEM, entrada_reemplazar, NULL, NULL);
-    recibirOKMemoria(fd_conexion_server_memoria);
-    _destroy_by_reemplazo(CACHE, caso);
-}
-
-cache* _find_cache_by_page(t_list* CACHE, int pagina)
-{
-    bool _direccion_fisica_contains(void* ptr){
-        cache* nodo = (cache*) ptr;
-        return nodo->pagina == pagina;
-    }
-    return list_find(CACHE, (void*)_direccion_fisica_contains);
-}
-
-cache* _find_for_reemplazo(t_list* CACHE, int caso)
-{
-    bool _reemplazo(void* ptr){
-        cache* nodo = (cache*) ptr;
-        if (caso == 4) return (nodo->R == 0) && (nodo->M == 0);
-        if (caso == 5) return (nodo->R == 0);
-    }
-    return list_find(CACHE, _reemplazo);
-}
-
-void _destroy_by_reemplazo(t_list* CACHE, int caso)
-{
-    bool _reemplazo(void* ptr){
-        cache* nodo = (cache*) ptr;
-        if (caso == 4) return (nodo->R == 0) && (nodo->M == 0);
-        if (caso == 5) return (nodo->R == 0);
-    }
-    list_remove_and_destroy_by_condition(CACHE, _reemplazo, entrada_destroy);
-    return;
-}
-
-static void entrada_destroy(void* ptr)
-{
-    cache* entrada = (cache*) ptr;
-    free(entrada->contenido);
-    free(entrada->direccion_fisica_asociada);
-    free(entrada);
-    return;
-}
-
-void agrego_entrada_cache(cache* entrada, int pagina, char* datos)
-{
-    entrada->contenido = datos; 
-    entrada->pagina = pagina;
-    entrada->M = 1;
-    entrada->R = 1;
-    list_add(CACHE, entrada);
-    return;
 }
 
 tlb* _find_marco_by_page(t_list* TransLookasideBuffer, int page)
@@ -1007,4 +873,21 @@ int _index_entrada_tlb(tlb* entrada)
     }
     list_iterator_destroy(iterator);
     return index+1;
+}
+
+// Busca una página en la caché y devuelve su índice en el array.
+// Devuelve -1 si no la encuentra (Cache Miss).
+static int find_pagina_in_cache(int pagina)
+{
+    for (int i = 0; i < entradas_cache; i++) {
+        if (cache_memoria[i].pagina == pagina) {
+            return i; // Cache Hit
+        }
+    }
+    return -1; // Cache Miss
+}
+
+char* armar_df_string(int marco, int despl) {
+    // Devuelve un string como "123/45". ¡Recuerda liberarlo después de usarlo!
+    return string_from_format("%d/%d", marco, despl);
 }

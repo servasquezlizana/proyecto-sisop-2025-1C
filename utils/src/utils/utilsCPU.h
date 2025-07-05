@@ -39,7 +39,11 @@ int tlb_habilitada = 0;
 
 /* Listas */
 t_list* TransLookasideBuffer;
-t_list* CACHE;
+
+// Array y variables de control
+cache_entry* cache_memoria;
+int puntero_clock = 0;
+int cache_entradas_ocupadas = 0;
 
 /* CODIFICACION */
 typedef enum
@@ -82,24 +86,18 @@ PID_PC* pid_pc;
 
 typedef struct
 {
-    int pagina;
-    char* contenido;
-    int R;
-    int M;
-    char* direccion_fisica_asociada;
-} cache;
+   int pagina;      // Número de página del proceso
+   int marco;       // Número de marco físico en memoria (esencial para write-back)
+   char* contenido; // Contenido de la página (tamaño: tam_pags)
+   int R;           // Bit de Referencia/Uso (para CLOCK y CLOCK-M)
+   int M;           // Bit de Modificado (para CLOCK-M y write-back)
+} cache_entry;
 
 typedef struct
 {
     int pag;
     char* marco;
 } tlb;
-
-typedef struct
-{
-    
-}parametros_CPU;
-
 
 /* PARAMETROS */
 void iniciar_parametros_globales();
@@ -116,19 +114,20 @@ void crear_estructuras_tlb_cache();
 /* CICLO DE EJECUCION */
 void cicloDeEjecucion();
 void decodeExecute(char* cmdLine);
-void ejecutar_write(char* direccion_logica, char* datos);
-void ejecutar_read(char* direccion, char* tamanio);
-
-/* Recrear DL para Mem o CACHE */
-char* DL_string(int direccion_logica, int* nro_pagina, int* desplazamiento);
+void ejecutar_operacion_write_read(char* direccion_logica, char* datos, char* tamanio, int caso)
 
 /* Translation Lookside Buffer */
-int admin_tlb(int pagina);
 void tlb_w(int pagina, char* marco);
 
-/* Cache */
-void mem_cache_w(int pagina, char* datos);
-int admin_cache(int pagina);
+// Esta función ahora se encarga de todo: buscar, reemplazar y escribir en caché
+void gestionar_escritura_en_cache(int pagina, char* datos_parciales, int desplazamiento);
+
+// Esta función se encarga de leer de la caché o traer de memoria si hay miss
+char* gestionar_lectura_de_cache(int pagina, int desplazamiento, int tamanio_a_leer);
+
+// Función para actualizar la memoria al desalojar un proceso
+void flush_cache_a_memoria();
+
 
 /*SENDS*/
 void enviarPaqueteMemoria(int fd_conexion, int instruccion, void* valoresAEnviar, void* masValores, void* yMasValores);
@@ -151,14 +150,11 @@ void terminar_programa();
 /* EXTRAS */
 char* quitar_barras_y_concatenar(char* stringg);
 instruction_code getInstructionCode(char* instr);
-void reemplazarEntrada(int caso);
-cache* _find_cache_by_page(t_list* CACHE, int pagina);
-cache* _find_for_reemplazo(t_list* CACHE, int caso);
-void _destroy_by_reemplazo(t_list* CACHE, int caso);
-static void entrada_destroy(void* ptr);
-void agrego_entrada_cache(cache* entrada, int pagina, char* datos);
 tlb* _find_marco_by_page(t_list* TransLookasideBuffer, int page);
 void agrego_entrada_tlb(tlb* entrada, int pagina, char* marco);
 int _index_entrada_tlb(tlb* entrada);
+
+int concatenar(int x, int y);
+static int find_pagina_in_cache(int pagina);
 
 #endif /* UTILSCPU_H_ */
