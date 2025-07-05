@@ -1,7 +1,7 @@
 #include <utils/utilsCPU.h>
 #include <utils/utils.h>
 
-int main(int argc, char* argv[]) {
+int main(int argc, char* argv[]){
     identificador = argv[1];
     iniciar_parametros_globales();
     //iniciar_conexion_modulos();
@@ -173,7 +173,6 @@ void decodeExecute(char* cmdLine)
         default:
             log_info(logger_obligatorio_cpu, "## %s ## PID: %d - Ejecutando: %s - %s", identificador, pid_pc->pid, cmd[0], cmd[1]);
             enviarPaqueteKernel(fd_conexion_server_dispatch, SYSCALL, cmdLine);
-            if(cache_habilitada) actualizar_memoria();
             ciclo = 0;
             if(instr_code != EXIT) pid_pc->pc++;
             break;
@@ -199,17 +198,17 @@ void ejecutar_operacion_write_read(char* direccion_logica, char* datos, char* ta
     for (size_t X = 1; X <= cant_niveles; X++)
     {   
         int potencia = (int)pow(cant_entradas_tabla, (cant_niveles - X));
-        indice = (int)floor((*nro_pagina) / potencia);
+        indice = (int)floor(nro_pagina / potencia);
         string_append(&direccion_logica_char, string_itoa(indice % cant_entradas_tabla));
         string_append(&direccion_logica_char, "/");
         indice = 0;
     }
     
-    char* desplazamiento_char = string_itoa((*desplazamiento));
-    string_append(&direccion_logica_char, string_itoa((*desplazamiento)));
+    char* desplazamiento_char = string_itoa(desplazamiento);
+    string_append(&direccion_logica_char, string_itoa(desplazamiento));
     free(desplazamiento_char);
 
-    char* marco_str; = string_new();
+    char* marco_str = string_new();
 
     /* Translation Lookside Buffer */
     if (tlb_habilitada) {
@@ -221,7 +220,7 @@ void ejecutar_operacion_write_read(char* direccion_logica, char* datos, char* ta
             if (!strcmp(reemplazo_tlb, "LRU")) {
                 bool _has_page(void* ptr) {
                     tlb* entry = (tlb*) ptr;
-                    return string_contains(entry->pag, nro_pagina);
+                    return (entry->pag == nro_pagina);
                 }
                 tlb* elemento_removido = list_remove_by_condition(TransLookasideBuffer, _has_page);
                 list_add(TransLookasideBuffer, elemento_removido);
@@ -244,8 +243,6 @@ void ejecutar_operacion_write_read(char* direccion_logica, char* datos, char* ta
     }
     
     // ETAPA 2: ACCEDER A LOS DATOS
-
-    int indice_cache = -1;
 
     char* df_log = armar_df_string(nro_marco, desplazamiento);
 
@@ -327,14 +324,14 @@ void ejecutar_operacion_write_read(char* direccion_logica, char* datos, char* ta
         }
     }else{ //CACHE DESHABILITADA
         if(caso == READ){
-            enviarPaqueteMemoria(fd_conexion_server_memoria, R_MEM, df_log, tamanio);
+            enviarPaqueteMemoria(fd_conexion_server_memoria, R_MEM, df_log, tamanio, NULL);
             char* pagina_leida = (char*)recibirPaqueteMemoria(fd_conexion_server_memoria);
             printf("%s\n", pagina_leida);
             log_info(logger_obligatorio_cpu, "## %s ## PID: %d - Acción: Lectura - Dirección Física: %s - Valor: %s", identificador, pid_pc->pid, df_log, pagina_leida);
             free(pagina_leida);
         }else if(caso == WRITE){
             log_info(logger_obligatorio_cpu, "## %s ## PID: %d - Acción: ESCRITURA - Dirección Física: %s - Valor: %s", identificador, pid_pc->pid, df_log, datos);
-            enviarPaqueteMemoria(fd_conexion_server_memoria, W_MEM, df_log, datos);
+            enviarPaqueteMemoria(fd_conexion_server_memoria, W_MEM, df_log, datos, NULL);
             recibirOKMemoria(fd_conexion_server_memoria);
 
         }
@@ -349,32 +346,16 @@ return;
 void tlb_w(int pagina, char* marco)
 {
     tlb* entrada_tlb = malloc(sizeof(tlb));
-    int tlb_code = admin_tlb(pagina);
-    switch (tlb_code)
-    {
-    case 0:
-    case 2:
-        /* CARGO UNA NUEVA ENTRADA EN TLB */
-        agrego_entrada_tlb(entrada_tlb, pagina, marco);
-        break;
-    case 1:
-        /* CACHE DESHABILITADA */
-        break;
-    case 4: /* REEMPLAZO */
-    case 5:
-        tlb* elemento_removido = (tlb*)list_remove(TransLookasideBuffer, 0);
-        free(elemento_removido);
-        /* CARGO UNA NUEVA ENTRADA EN CACHE */
-        agrego_entrada_tlb(entrada_tlb, pagina, marco);
-        break;
-    default:
-        break;
-    }
+    entrada_tlb->pag = pagina;
+    entrada_tlb->marco = marco;
+    if(list_size(TransLookasideBuffer) >= entradas_tlb) list_remove(TransLookasideBuffer, 0);    
+    list_add(TransLookasideBuffer, entrada_tlb);
     return;
 }
 
 // Escribe una página sucia de la caché a la memoria principal.
-static void escribir_pagina_sucia_a_memoria(int indice_victima) {
+static void escribir_pagina_sucia_a_memoria(int indice_victima)
+{
     if (cache_memoria[indice_victima].M == 1) {
         log_info(logger_obligatorio_cpu, "PID: %d - Memory Update - Página: %d - Frame: %d", pid_pc->pid, cache_memoria[indice_victima].pagina, cache_memoria[indice_victima].marco);
         
@@ -386,7 +367,8 @@ return;
 }
 
 // Encuentra una víctima usando el algoritmo CLOCK.
-static int find_victim_clock() {
+static int find_victim_clock()
+{
     while(1) { // El puntero dará vueltas hasta encontrar una víctima
         if (cache_memoria[puntero_clock].R == 0) {
             // Víctima encontrada
@@ -497,8 +479,6 @@ void enviarPaqueteMemoria(int fd_conexion, int instruccion, void* valoresAEnviar
         int tamanio_length = strlen(tamanio);
         buffer->size = 3 * sizeof(uint32_t) + direccion_fisica1_length + tamanio_length;
         buffer->stream = malloc(buffer->size);
-        memcpy(buffer->stream + desplazamiento, &(valores->pid), sizeof(int));
-        desplazamiento += sizeof(int);
         memcpy(buffer->stream + desplazamiento, &direccion_fisica1_length, sizeof(uint32_t));
         desplazamiento += sizeof(uint32_t);
         memcpy(buffer->stream + desplazamiento, direccion_fisica1, direccion_fisica1_length);
@@ -555,7 +535,7 @@ void enviarPaqueteMemoria(int fd_conexion, int instruccion, void* valoresAEnviar
         buffer->stream = malloc(buffer->size);
         memcpy(buffer->stream + desplazamiento, pid, sizeof(uint32_t));
         desplazamiento += sizeof(uint32_t);
-        memcpy(buffer->stream + desplazamiento, marco, marco_length);
+        memcpy(buffer->stream + desplazamiento, marco, sizeof(uint32_t));
         desplazamiento += sizeof(uint32_t);
         memcpy(buffer->stream + desplazamiento, &contenido_length, sizeof(uint32_t));
         desplazamiento += sizeof(uint32_t);
@@ -696,7 +676,7 @@ void* recibirPaqueteKernel(int unSocket)
     case INTERRUPCION:
         int pid;
         memcpy(&pid, streamAux, sizeof(int));
-        valores = *pid;
+        valores = &pid;
         break;  
     default:
         perror("OPCODE INVALIDO");
@@ -796,14 +776,13 @@ void recibirOKMemoria(int unSocket)
 /* CHECK INTERRUPT */
 void chequeoInterrupcion(int pid)
 {   
-    int interrupcionRecibida = 0;
-    interrupcionRecibida = (int*)recibirPaqueteKernel(fd_conexion_server_interrupt);
+    int* punteroInterrupcion = (int*)recibirPaqueteKernel(fd_conexion_server_interrupt);
+    int interrupcionRecibida = *punteroInterrupcion;
 
     if (interrupcionRecibida == pid && ciclo != 0)
     {
         log_info(logger_obligatorio_cpu, "## Llega interrupción al puerto Interrupt");
         enviarPaqueteKernel(fd_conexion_server_interrupt, INTERRUPCION, pid_pc);
-        if(cache_habilitada) actualizar_memoria();
         ciclo = 0;
     }
     

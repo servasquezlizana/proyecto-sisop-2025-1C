@@ -40,11 +40,6 @@ int tlb_habilitada = 0;
 /* Listas */
 t_list* TransLookasideBuffer;
 
-// Array y variables de control
-cache_entry* cache_memoria;
-int puntero_clock = 0;
-int cache_entradas_ocupadas = 0;
-
 /* CODIFICACION */
 typedef enum
 {
@@ -99,6 +94,11 @@ typedef struct
     char* marco;
 } tlb;
 
+// Array y variables de control
+cache_entry* cache_memoria;
+int puntero_clock = 0;
+int cache_entradas_ocupadas = 0;
+
 /* PARAMETROS */
 void iniciar_parametros_globales();
 
@@ -114,27 +114,22 @@ void crear_estructuras_tlb_cache();
 /* CICLO DE EJECUCION */
 void cicloDeEjecucion();
 void decodeExecute(char* cmdLine);
-void ejecutar_operacion_write_read(char* direccion_logica, char* datos, char* tamanio, int caso)
+void ejecutar_operacion_write_read(char* direccion_logica, char* datos, char* tamanio, int caso);
 
 /* Translation Lookside Buffer */
 void tlb_w(int pagina, char* marco);
 
-// Esta función ahora se encarga de todo: buscar, reemplazar y escribir en caché
-void gestionar_escritura_en_cache(int pagina, char* datos_parciales, int desplazamiento);
-
-// Esta función se encarga de leer de la caché o traer de memoria si hay miss
-char* gestionar_lectura_de_cache(int pagina, int desplazamiento, int tamanio_a_leer);
-
-// Función para actualizar la memoria al desalojar un proceso
+/* CACHE */
+static void escribir_pagina_sucia_a_memoria(int indice_victima);
+static int find_victim_clock();
+static int find_victim_clock_m();
 void flush_cache_a_memoria();
-
+void limpiar_cache_por_desalojo();
 
 /*SENDS*/
 void enviarPaqueteMemoria(int fd_conexion, int instruccion, void* valoresAEnviar, void* masValores, void* yMasValores);
 void enviarPaqueteKernel(int fd_conexion, int instruccion, void* valoresAEnviar);
 void enviarHandshake_CPU(int respuestaEsperada, int fd_conexion);
-void actualizar_memoria();
-
 
 /*RCVS*/
 void* recibirPaqueteKernel(int unSocket);
@@ -148,13 +143,11 @@ void chequeoInterrupcion(int pid);
 void terminar_programa();
 
 /* EXTRAS */
-char* quitar_barras_y_concatenar(char* stringg);
 instruction_code getInstructionCode(char* instr);
 tlb* _find_marco_by_page(t_list* TransLookasideBuffer, int page);
 void agrego_entrada_tlb(tlb* entrada, int pagina, char* marco);
 int _index_entrada_tlb(tlb* entrada);
-
-int concatenar(int x, int y);
 static int find_pagina_in_cache(int pagina);
+char* armar_df_string(int marco, int despl);
 
 #endif /* UTILSCPU_H_ */
