@@ -236,7 +236,7 @@ void ejecutar_operacion_write_read(char* direccion_logica, char* datos, char* ta
         nro_marco = atoi(marco_str); // Tengo el número de marco físico
         log_info(logger_obligatorio_cpu, "PID: %d - OBTENER MARCO - Página: %d - Marco: %d", pid_pc->pid, nro_pagina, nro_marco);
     }else{
-            enviarPaqueteMemoria(fd_conexion_server_memoria, MARCO, direccion_logica_char, NULL, NULL);
+            enviarPaqueteMemoria(fd_conexion_server_memoria, MARCO, &(pid_pc->pid), direccion_logica_char, NULL);
             marco_str = (char*)recibirPaqueteMemoria(fd_conexion_server_memoria);
             nro_marco = atoi(marco_str); // Tengo el número de marco físico
             log_info(logger_obligatorio_cpu, "PID: %d - OBTENER MARCO - Página: %d - Marco: %d", pid_pc->pid, nro_pagina, nro_marco);
@@ -275,7 +275,7 @@ void ejecutar_operacion_write_read(char* direccion_logica, char* datos, char* ta
             log_info(logger_obligatorio_cpu, "PID: %d - Cache Miss - Pagina: %d", pid_pc->pid, nro_pagina);
 
             // 1. Pedir la página completa a memoria
-            enviarPaqueteMemoria(fd_conexion_server_memoria, PAG_COMPLETA, (void*)&nro_marco, NULL, NULL);
+            enviarPaqueteMemoria(fd_conexion_server_memoria, PAG_COMPLETA, &(pid_pc->pid), &nro_marco, NULL);
             char* pagina_completa = (char*)recibirPaqueteMemoria(fd_conexion_server_memoria);
 
             if(caso == READ){
@@ -324,14 +324,14 @@ void ejecutar_operacion_write_read(char* direccion_logica, char* datos, char* ta
         }
     }else{ //CACHE DESHABILITADA
         if(caso == READ){
-            enviarPaqueteMemoria(fd_conexion_server_memoria, R_MEM, df_log, tamanio, NULL);
+            enviarPaqueteMemoria(fd_conexion_server_memoria, R_MEM, pid_pc->pid,df_log, tamanio);
             char* pagina_leida = (char*)recibirPaqueteMemoria(fd_conexion_server_memoria);
             printf("%s\n", pagina_leida);
             log_info(logger_obligatorio_cpu, "## %s ## PID: %d - Acción: Lectura - Dirección Física: %s - Valor: %s", identificador, pid_pc->pid, df_log, pagina_leida);
             free(pagina_leida);
         }else if(caso == WRITE){
             log_info(logger_obligatorio_cpu, "## %s ## PID: %d - Acción: ESCRITURA - Dirección Física: %s - Valor: %s", identificador, pid_pc->pid, df_log, datos);
-            enviarPaqueteMemoria(fd_conexion_server_memoria, W_MEM, df_log, datos, NULL);
+            enviarPaqueteMemoria(fd_conexion_server_memoria, W_MEM, pid_pc->pid, df_log, datos);
             recibirOKMemoria(fd_conexion_server_memoria);
 
         }
@@ -472,61 +472,55 @@ void enviarPaqueteMemoria(int fd_conexion, int instruccion, void* valoresAEnviar
         desplazamiento += sizeof(int);
         memcpy(buffer->stream + desplazamiento, &(valores->pc), sizeof(int));
         break;
-    case R_MEM:
-        char* direccion_fisica1 = (char *) valoresAEnviar;
-        int direccion_fisica1_length = strlen(direccion_fisica1);
-        char* tamanio = (char*) masValores;
-        int tamanio_length = strlen(tamanio);
-        buffer->size = 3 * sizeof(uint32_t) + direccion_fisica1_length + tamanio_length;
+
+    case W_MEM:
+    case R_MEM: //ACA ENVIO PID(int), DIRECCION FISICA(char), tamanio o datos (la logica es la misma si envio char* por eso los uni) 
+        int* pid_p = (int*)valoresAEnviar;
+        char* direccion_fisica = (char*)masValores;
+        int direccion_fisica_length = strlen(direccion_fisica);
+        char* tamanio_datos = (char*) yMasValores;
+        int tamanio_datos_length = strlen(tamanio_datos);
+        buffer->size = 3 * sizeof(uint32_t) + direccion_fisica_length + tamanio_datos_length;
         buffer->stream = malloc(buffer->size);
-        memcpy(buffer->stream + desplazamiento, &direccion_fisica1_length, sizeof(uint32_t));
+        memcpy(buffer->stream + desplazamiento, pid_p, sizeof(uint32_t));
         desplazamiento += sizeof(uint32_t);
-        memcpy(buffer->stream + desplazamiento, direccion_fisica1, direccion_fisica1_length);
-        desplazamiento += direccion_fisica1_length;
+        memcpy(buffer->stream + desplazamiento, &direccion_fisica_length, sizeof(uint32_t));
+        desplazamiento += sizeof(uint32_t);
+        memcpy(buffer->stream + desplazamiento, direccion_fisica, direccion_fisica_length);
+        desplazamiento += direccion_fisica_length;
         memcpy(buffer->stream + desplazamiento, &tamanio_length, sizeof(uint32_t));
         desplazamiento += sizeof(uint32_t);
-        memcpy(buffer->stream + desplazamiento, tamanio, tamanio_length);
-        free(direccion_fisica1);
-        free(tamanio);
+        memcpy(buffer->stream + desplazamiento, tamanio_datos, tamanio_datos_length);
+        free(direccion_fisica);
+        free(tamanio_datos);
+        break;   
+
+    case PAG_COMPLETA: //ACA ENVIO EL PID Y EL MARCO NUMERICOS
+        int* pid_p = (int*)valoresAEnviar;
+        int* marco_p = (int*)masValores;
+        buffer->size = 2 * sizeof(uint32_t);
+        buffer->stream = malloc(buffer->size);
+        memcpy(buffer->stream + desplazamiento, pid_p, sizeof(uint32_t));
+        desplazamiento += sizeof(uint32_t);
+        memcpy(buffer->stream + desplazamiento, marco_p, sizeof(uint32_t));
         break;
-    case W_MEM:
-        char* direccion_fisica2 = (char *) valoresAEnviar;
-        int direccion_fisica2_length = strlen(direccion_fisica2);
-        char* datos = (char*) masValores;
-        int datos_length = strlen(datos);
-        buffer->size = 3 * sizeof(uint32_t) + direccion_fisica2_length + datos_length;
+
+    case MARCO: // ACA ENVIO EL PID (INT) Y LA DIRECCION LOGICA (CHAR*)
+        int* pid_p = (int*)valoresAEnviar;
+        char* direccion_logica = (char*)masValores;
+        int direccion_logica_length = strlen(direccion_fisica);
+        buffer->size = 2 * sizeof(uint32_t) + direccion_logica_length;
         buffer->stream = malloc(buffer->size);
-        memcpy(buffer->stream + desplazamiento, &(valores->pid), sizeof(int));
-        desplazamiento += sizeof(int);
-        memcpy(buffer->stream + desplazamiento, &direccion_fisica2_length, sizeof(uint32_t));
+        memcpy(buffer->stream + desplazamiento, pid_p, sizeof(uint32_t));
         desplazamiento += sizeof(uint32_t);
-        memcpy(buffer->stream + desplazamiento, direccion_fisica2, direccion_fisica2_length);
-        desplazamiento += direccion_fisica2_length;
-        memcpy(buffer->stream + desplazamiento, &datos_length, sizeof(uint32_t));
-        desplazamiento += sizeof(uint32_t);
-        memcpy(buffer->stream + desplazamiento, datos, datos_length);
-        free(direccion_fisica2);
-        free(datos);
-        break;    
-    case PAG_COMPLETA:
-        char* direccion_fisica3 = (char*)valoresAEnviar;
-        int direccion_fisica3_length = strlen(direccion_fisica3);
-        buffer->size = sizeof(uint32_t) + direccion_fisica3_length;
-        buffer->stream = malloc(buffer->size);
-        memcpy(buffer->stream + desplazamiento, &direccion_fisica3_length, sizeof(uint32_t));
-        desplazamiento += sizeof(uint32_t);
-        memcpy(buffer->stream + desplazamiento, direccion_fisica3, direccion_fisica3_length);
-        break;
-    case MARCO:
-        char* direccion_logica = (char *) valoresAEnviar;
-        int direccion_logica_length = strlen(direccion_logica);
-        buffer->size = sizeof(uint32_t) + direccion_logica_length;
-        buffer->stream = malloc(buffer->size);
         memcpy(buffer->stream + desplazamiento, &direccion_logica_length, sizeof(uint32_t));
         desplazamiento += sizeof(uint32_t);
         memcpy(buffer->stream + desplazamiento, direccion_logica, direccion_logica_length);
+        desplazamiento += direccion_logica_length;
+        free(direccion_logica);
         break;
-    case ACTUALIZAR_MEM:
+
+    case ACTUALIZAR_MEM: //ACA ENVIO PID, MARCO Y EL CONTENIDO DE UNA PAGINA COMPLETA
         int* pid = (int*) valoresAEnviar;
         int* marco = (int*) masValores;
         char* contenido = (char*) yMasValores;
