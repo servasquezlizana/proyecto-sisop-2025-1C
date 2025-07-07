@@ -1,0 +1,49 @@
+[33m9e62374[m[33m ([m[1;36mHEAD -> [m[1;32mMemoria_Bauti[m[33m, [m[1;31morigin/Memoria_Bauti[m[33m)[m Merge branch 'main' of https://github.com/sisoputnfrba/tp-2025-1c-VamosDeNuevo into Memoria_Bauti
+[33m0680e75[m actualize el codigo mas que nada lo vi
+[33m3a0deb6[m[33m ([m[1;31morigin/Memoria_Nati[m[33m, [m[1;32mMemoria_Nati[m[33m)[m No estaba haciendo el free de las estructura de la memoria principal
+[33mb275ff3[m Agrego la logica de Lectura de pagina completa y marco
+[33m599f354[m corrijo los tipos de dato que recibo de CPU
+[33m8a5bb4c[m Agrego la logica de Lecutura y escritura de una pagina. Ademas corrijo el pedido de P_Instruccion
+[33m5e7be7e[m[33m ([m[1;31morigin/main[m[33m, [m[1;31morigin/HEAD[m[33m)[m Merge pull request #3 from sisoputnfrba/Memoria_Nati
+[33m234254c[m Agrego la logica de las metricas y ademas las estructuras de memoria que faltaban
+[33mdeebeb2[m Incorporo a Inicializar Proceso y Finalizar proceso la Paginacion jerarquica y le envio el mensaje a Kernel
+[33m7dc321d[m[33m ([m[1;33mtag: checkpoint-3[m[33m)[m Merge pull request #2 from sisoputnfrba/Memoria_Nati
+[33maca4546[m Merge de Kernel - Agrego logica de planificacion completa
+[33mbbb5448[m[33m ([m[1;31morigin/kernel[m[33m)[m agrego logica de planificacion completa
+[33m7ddbc32[m Agrego y unifico lo desarrollado por Bautista, distribuyendolo en utils.h, utils.c y memoria.c. Pendiente a su validacion
+[33mfb76fe9[m se agrega la paginacion gerarquica y la p_instruccion de comunicacion con CPU
+[33m58294a9[m[33m ([m[1;33mtag: checkpoint-2[m[33m)[m Merge branch 'kernel'
+[33md03e7fb[m Fix de duplicated declarations
+[33mc1d78e4[m Agregado de planif corto plazo + atender IO (se borro del merge anterior)
+[33mf5cd110[m subo el check2 hecho con Bautista
+[33mdc34db9[m Subo planificador de largo plazo con hilos y semaforos
+[33ma4e62d5[m Separacion de codigo en multiples archivos utils
+[33m776eb7d[m Cambios generales de Persona B
+[33m9334acc[m CheckPoint 2
+[33mb55eb80[m agrego pcb, estados y funciones para colas
+[33ma56606e[m[33m ([m[1;33mtag: checkpoint-1[m[33m)[m YA FUNCA TODO
+[33m2b8c2d6[m conexion cpu-kernel-io bien
+[33m4c400b3[m funcion para atender io
+[33me3605df[m arreglo el tema de los servidores con dispatch e interrupt
+[33m51bb99e[m Cambios de Natalia y Fede
+[33ma2dc6b8[m Merge branch 'main' of github.com:sisoputnfrba/tp-2025-1c-VamosDeNuevo
+[33mcfcbe72[m Cambios
+[33m73f498c[m Refactor de memoria y kernel para adaptarse a los cambios de logger
+[33m78de916[m redeclaro las funciones con el log
+[33m9170db4[m Cambio las  cabeceras de las funciones para que todos trabajen con un log
+[33me0fdb1b[m Merge branch 'CPU'
+[33m124501d[m cambios en esperando_cliente
+[33m985c783[m Subo la declaracion de esperar_cliente
+[33mc6971b9[m se agregan los cambio para memoria multi hilo y logeos
+[33mf65927d[m se agrega la conexion del modulo de memoria multihilo
+[33m1381a5d[m[33m ([m[1;31morigin/CPU[m[33m)[m declarar funcion canal_kernel en utilsIO
+[33maa7d576[m Correciones en CPU e IO
+[33maf024f7[m[33m ([m[1;32mmain[m[33m)[m Cambios en kernel para que sea multihilo
+[33mf99b2a0[m[33m ([m[1;31morigin/Memoria[m[33m)[m Agrego el .config de kernel generico
+[33m923f45b[m Agrego conexiones iniciales del Kernel
+[33m3fe785d[m se agrega la conexiones de cpu e io, io deberia estar hecha ya
+[33m692b9a3[m se agrega la conexion del modulo de memoria
+[33m839cf00[m se agrega los utils de memoria, y la configuracion basica del modulo
+[33m06fb125[m Update utils.c
+[33m25f3a35[m se agregan las utils
+[33m5bdfcae[m Initial commit
