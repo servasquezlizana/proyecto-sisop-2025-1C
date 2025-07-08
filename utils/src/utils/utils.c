@@ -182,8 +182,4 @@ void enviarHandshake(int respuestaEsperada, int handshake, int fd_conexion)
         return;
     }
     printf("Hanshake finalizado \n");
-<<<<<<< HEAD
 }
-=======
-}
->>>>>>> kernel

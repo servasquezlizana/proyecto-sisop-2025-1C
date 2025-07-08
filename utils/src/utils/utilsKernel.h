@@ -10,8 +10,6 @@
 #include <unistd.h>
 #include <sys/socket.h>
 #include <netdb.h>
-<<<<<<< HEAD
-=======
 #include <pthread.h>
 #include <utils/utils.h> 
 #include <time.h>
@@ -83,7 +81,6 @@ extern int cliente_io_global;
 
 
 
->>>>>>> kernel
 
 void iniciar_parametros_globales();
 void servidor_dispatch();
@@ -94,8 +91,6 @@ void enviar_handshake(int, int);
 void terminar_programa();
 void handshake_recibidos(int, int);
 void enviar_handshake(int, int);
-<<<<<<< HEAD
-=======
 config_kernel cargar_config_kernel();
 void* atender_dispatch(void* ptr_socket);
 void* atender_interrupt(void* ptr_socket);
@@ -118,6 +113,5 @@ double estimar_rafaga(pcb* proceso);
 
 
 
->>>>>>> kernel
 
 #endif /* UTILS_KERNEL_H_ */
