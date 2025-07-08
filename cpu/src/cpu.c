@@ -442,7 +442,6 @@ void limpiar_cache_por_desalojo() {
     log_info(logger_cpu, "Caché limpiada por desalojo de proceso.");
 }
 
-
 /*SENDS*/
 void enviarHandshake_CPU(int respuestaEsperada, int fd_conexion)
 {
