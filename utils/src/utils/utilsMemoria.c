@@ -77,3 +77,7 @@ void handshake_recibidos(int respuesta_recibida, int cliente){
     printf("Hanshake finalizado \n");
 }
 
+<<<<<<< HEAD
+=======
+
+>>>>>>> kernel
