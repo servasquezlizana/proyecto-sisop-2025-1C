@@ -1,7 +1,10 @@
 #include <stdio.h>
 #include <utils/utilsMemoria.h>
 
+t_dictionary* pseudocodigo;
 t_log* logger_memoria;
+pthread_mutex_t pseudocodigo_mtx;
+
 
 int main() {
     // Inicializo config, logger y conexiones
@@ -19,6 +22,11 @@ int main() {
     log_info(logger_memoria, "Servidor Kernel %d iniciado en el puerto %d",servidor_memoria_K ,config_data_memoria.PUERTO_ESCUCHA);
 
 
+    // Diccionario para almacenar pseudocódigo por PID
+    pseudocodigo = dictionary_create();
+    //Inicializamos el Semaforo
+    pthread_mutex_init(&pseudocodigo_mtx, NULL);
+
     pthread_t hilo_kernel, hilo_cpu;
     
     // Pasamos la dirección de servidor_memoria a ambos hilos
@@ -28,7 +36,6 @@ int main() {
     // Esperamos que ambos hilos terminen
     pthread_join(hilo_cpu, NULL);
     pthread_join(hilo_kernel, NULL);
-
 
     //finalizo el modulo
     log_destroy(logger_memoria);
@@ -44,6 +51,32 @@ void* gestionar_hilo_cpu(void* arg){
     handshake_recibidos(2, cliente_CPU);
     log_info(logger_memoria, "Servidor %d conectado con el CPU %d", servidor_memoria, cliente_CPU);
 
+    while(1){
+        //CPU me manda un paquete
+
+        t_paquete_cpu* paquete = recibir_paquete_cpu(cliente_CPU);// recibo los pseudocodigos de Kernel
+        int bytes_recibidos = recv(cliente_CPU, &paquete, sizeof(t_paquete_cpu), 0);
+
+        /*Detecto si me llego un mensaje sin errores*/
+        if(bytes_recibidos <= 0){
+            log_warning(logger_memoria, "CPU desconectado");
+            break;
+        }
+
+        t_operaciones_cpu operacion = paquete-> codigo_operacion; // guardo el codigo de operacion que me manda CPU
+
+        //entro a switcher los codigos de operacion para saber que es lo que tengo que hacer (las funciones se desarrollan en el Checkpoin 3)
+        switch (operacion)
+        {
+            case ACTUALIZAR_PC:
+            break;
+        } 
+    
+    // finalizo el while eliminado el paquete
+    free(paquete);
+    }
+    
+    close(cliente_CPU);
     return NULL;
 }
 
@@ -52,7 +85,33 @@ void* gestionar_hilo_kernel(void* arg){
     int cliente_kernel = esperar_cliente(servidor_memoria, logger_memoria);
 
     handshake_recibidos(1, cliente_kernel);
-    log_info(logger_memoria, "Servidor %d conectado con el KernelSSS %d", servidor_memoria, cliente_kernel);
+    log_info(logger_memoria, "Servidor %d conectado con el Kernel %d", servidor_memoria, cliente_kernel);
+    log_info(logger_memoria, "## Kernel conectado - FD del socket %d", cliente_kernel);
 
+    t_paquete_kernel* paquete = recibir_paquete_kernel(cliente_kernel);// recibo los pseudocodigos de Kernel
+    log_info(logger_memoria, "tenemos paquete");
+    t_operaciones_kernel operacion = paquete-> codigo_operacion; // guardo el codigo de operacion
+
+    switch (operacion)
+    {
+    case CREACION_PROCESO:
+        procesar_creacion_proceso(paquete, cliente_kernel, pseudocodigo, logger_memoria); // Esta mockeado, siempre se devuelve 1
+        break;
+
+    case FINALIZACION_PROCESO:
+        break;
+
+    case CREACION_HILO:
+        break;
+    
+    case FINALIZACION_HILO:
+        break;
+    
+    case MEMORY_DUMP:
+        break;    
+    }
+    free(paquete->buffer->stream);
+    free(paquete->buffer);
+    free(paquete);
     return NULL;
 }
