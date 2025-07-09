@@ -53,6 +53,25 @@ typedef struct {
     double ultima_rafaga_real;
 } pcb;
 
+typedef enum {
+    PROCESSO,
+    INTERRUPCION,
+    SYSCALL,
+    NEW_CPU
+} t_operaciones_cpu_kernel;
+
+typedef enum {
+    CREACION_PROCESO,
+    SUSPENCION_PROCESO,
+    DES_SUSPENCION_PROCESO,
+    FINALIZACION_PROCESO,
+    MEMORY_DUMP
+} t_operaciones_kernel_memoria;
+
+typedef enum {
+    IO_SOLICITUD = 4
+} t_operaciones_kernel_io;
+
 //usamos listas para los planificadores
 
 extern t_list* cola_new;                // procesos recién creados
@@ -69,15 +88,22 @@ extern pthread_mutex_t mutex_cola_ready;
 extern pthread_mutex_t mutex_cola_exec;
 extern pthread_mutex_t mutex_cola_blocked;
 extern pthread_mutex_t mutex_cola_suspended_ready;
+extern pthread_mutex_t mutex_cola_suspended_blocked;
+extern pthread_mutex_t mutex_cola_exit;
 
 // Semaforo para avisar al planificador de largo plazo
 extern sem_t sem_procesos_en_new_o_suspended_ready;
 
 extern sem_t sem_procesos_en_ready;
 
-extern int cliente_cpu_dispatch;
+//Semaforo mediano plazo
+extern sem_t sem_procesos_en_ready;
+extern sem_t sem_procesos_en_blocked;
 
+extern int cliente_cpu_dispatch;
 extern int cliente_io_global;
+extern int cliente_cpu_interrupt;
+extern int conexion_memoria;
 
 
 
@@ -110,7 +136,10 @@ void* planificador_corto_plazo(void* arg);
 void enviar_a_cpu(pcb* proceso);
 pcb* buscar_y_remover_de_exec(int pid);
 double estimar_rafaga(pcb* proceso);
-
+void* planificador_mediano_plazo(void* arg);
+void* atender_dispatch(void* ptr_socket);
+void* atender_interrupt(void* ptr_socket);
+void* atender_io(void* ptr_socket);
 
 
 
