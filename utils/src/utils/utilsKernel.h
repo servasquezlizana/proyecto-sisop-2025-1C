@@ -139,6 +139,18 @@ void* atender_dispatch(void* ptr_socket);
 void* atender_interrupt(void* ptr_socket);
 void* atender_io(void* ptr_socket);
 void verificar_desalojo_srt(pcb* recien_llegado);
+char* obtener_instruccion(pcb* p, int linea);
+
+
+bool existe_io(char* nombre);
+void bloquear_por_io(pcb* p, char* dispositivo, int tiempo);
+bool dump_memoria(int pid);
+void crear_nuevo_proceso(char* archivo, int tamanio);
+
+
+pcb* buscar_y_remover_de_lista_por_pid(t_list* lista, int pid);
+
+
 
 
 
