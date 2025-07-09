@@ -15,7 +15,6 @@
 #include<commons/collections/dictionary.h>
 #include<commons/collections/list.h>
 #include <pthread.h>
-
 typedef struct 
 {
     int PUERTO_ESCUCHA;
@@ -92,7 +91,7 @@ typedef struct {
     int escrituras_memoria;
 } t_metricas_proceso;
 
-
+extern t_list* lista_tablas_de_paginas;
 extern t_dictionary* tablas_por_proceso;  
 extern pthread_mutex_t tabla_mxt;
 extern pthread_mutex_t id_tabla_mxt;
@@ -140,5 +139,8 @@ void recibir_escritura_memoria(int, t_paquete_CPU*);
 void recibir_pagina_completa(int, t_paquete_CPU*);
 void recibir_marco(int, t_paquete_CPU*);
 void recibir_actualizar_memoria(int, t_paquete_CPU*);
+void dump_memoria();
+void procesar_desuspension_proceso(t_paquete_kernel*, int);
+void procesar_suspension_proceso(t_paquete_kernel*, int);
 
 #endif /* UTILSMEMORIA_H_ */

@@ -9,6 +9,7 @@ int contador_id_tabla;
 t_dictionary *marcos_por_pid;     // Diccionario PID → lista de marcos asignados
 bool* marcos_libres; // Bitmap de marcos
 int total_marcos;
+t_list* lista_tablas_de_paginas;
 
 config_memoria inicializarConfiguracionMemoria(){
     // creo el config
@@ -934,4 +935,58 @@ limpiar:
     free(marco_str);
     free(contenido);
     free(ok);
+}
+void procesar_suspension_proceso(t_paquete_kernel* paquete, int cliente_kernel) {
+    int pid;
+    memcpy(&pid, paquete->buffer->stream, sizeof(int));
+    log_info(logger_memoria, "Solicitud de suspensión de PID %d", pid);
+
+    suspender_proceso(pid); // ya la tenés hecha
+
+    int respuesta = 1;
+    send(cliente_kernel, &respuesta, sizeof(int), 0);
+}
+
+void procesar_desuspension_proceso(t_paquete_kernel* paquete, int cliente_kernel) {
+    int pid, tamanio;
+    memcpy(&pid, paquete->buffer->stream, sizeof(int));
+    memcpy(&tamanio, paquete->buffer->stream + sizeof(int), sizeof(int));
+
+    log_info(logger_memoria, "Solicitud de des-suspensión de PID %d (tamaño: %d)", pid, tamanio);
+
+    reanudar_proceso(pid, tamanio); // Función que ya tenés hecha
+
+    int respuesta = 1;
+    send(cliente_kernel, &respuesta, sizeof(int), 0);
+}
+void dump_memoria() {
+    log_info(logger_memoria, "======== MEMORY DUMP ========");
+
+    for (int i = 0; i < list_size(lista_tablas_de_paginas); i++) {
+        Proceso* tabla = list_get(lista_tablas_de_paginas, i);
+        log_info(logger_memoria, "PID: %d", tabla->pid);
+
+        // Accedemos a la lista de páginas del último nivel (es_hoja == true)
+        t_list* entradas = tabla->tabla_paginas->contenido.entradas_pagina;
+
+        for (int j = 0; j < list_size(entradas); j++) {
+            t_entrada_pagina* pag = list_get(entradas, j);
+
+            if (pag->presente) {
+                log_info(logger_memoria, "  Página %d -> Marco %d | U: %d M: %d",
+                         pag->numero_pagina, pag->marco, pag->usado, pag->modificado);
+            } else {
+                log_info(logger_memoria, "  Página %d -> En SWAP", pag->numero_pagina);
+            }
+        }
+    }
+
+    // Mostrar cantidad de marcos libres
+    int libres = 0;
+    for (int i = 0; i < config_data_memoria.TAM_MEMORIA / config_data_memoria.TAM_PAGINA; i++) {
+        if (marcos_libres[i]) libres++;
+    }
+
+    log_info(logger_memoria, "Marcos libres: %d", libres);
+    log_info(logger_memoria, "=============================");
 }
