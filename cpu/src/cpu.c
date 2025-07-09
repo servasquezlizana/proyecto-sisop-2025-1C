@@ -36,11 +36,11 @@ void iniciar_parametros_globales()
     char* archivo_logger_obligatorio = string_new();
     char* nombre_cpu = string_new();
     string_append(&archivo_logger_obligatorio, "cpu_");
-    //string_append(&archivo_logger_obligatorio, identificador);
-    string_append(&archivo_logger_obligatorio, "cpu1");
+    string_append(&archivo_logger_obligatorio, identificador);
+    //string_append(&archivo_logger_obligatorio, "cpu1");
     string_append(&archivo_logger_obligatorio, "_log_obligatorio.log");
-    string_append(&nombre_cpu, "cpu_");
-    //string_append(&nombre_cpu, identificador);
+    //string_append(&nombre_cpu, "cpu_");
+    string_append(&nombre_cpu, identificador);
     string_append(&nombre_cpu, "cpu1");
 
     
@@ -73,15 +73,19 @@ void iniciar_conexion_modulos()
 void canal_dispatch()
 {
     fd_conexion_server_dispatch = crear_conexion(ip_kernel, puerto_escucha_dispatch, logger_cpu, "CANAL DISPATCH");
-    //enviarHandshake(1, 2, fd_conexion_server_dispatch);
+    enviarHandshake(1, 2, fd_conexion_server_dispatch);
     //enviarPaqueteKernel(fd_conexion_server_dispatch, NEW_CPU, identificador);
+    enviarPaqueteKernel(fd_conexion_server_dispatch, NEW_CPU, "cpu bien piola");
+    //faltaria el OK
 }
 
 void canal_interrupt()
 {
     fd_conexion_server_interrupt = crear_conexion(ip_kernel, puerto_escucha_interrupt, logger_cpu, "CANAL INTERRUPT");
-    //enviarHandshake(1, 5, fd_conexion_server_interrupt);
+    enviarHandshake(1, 5, fd_conexion_server_interrupt);
     //enviarPaqueteKernel(fd_conexion_server_interrupt, NEW_CPU, identificador);
+    enviarPaqueteKernel(fd_conexion_server_interrupt, NEW_CPU, "cpu bien piola");
+    //faltaria el ok
 
 }
 

@@ -471,8 +471,8 @@ void* atender_dispatch(void* ptr_socket) {
                 int id_cpu;
                 recv(cliente_cpu_dispatch, &id_cpu, sizeof(int), MSG_WAITALL);
                 log_info(logger_kernel, "NEW_CPU recibido: id_cpu=%d", id_cpu);
-                int ok = 1;
-                send(cliente_cpu_dispatch, &ok, sizeof(int), 0);
+                //int ok = 1;
+                //send(cliente_cpu_dispatch, &ok, sizeof(int), 0);
                 break;
             }
             default:
