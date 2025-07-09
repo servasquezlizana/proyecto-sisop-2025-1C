@@ -4,15 +4,31 @@
 t_dictionary* pseudocodigo;
 t_log* logger_memoria;
 pthread_mutex_t pseudocodigo_mtx;
-
+void* memoria_principal;
+config_memoria config_data_memoria;
 
 int main() {
     // Inicializo config, logger y conexiones
-    config_memoria config_data_memoria = inicializarConfiguracionMemoria();
+    config_data_memoria = inicializarConfiguracionMemoria();
 
     // genero el archivo logger
     t_log_level log_level = log_level_from_string(config_data_memoria.LOG_LEVEL);
     logger_memoria = log_create("memoria.log", "memoria", 0, log_level);
+
+    inicializar_estructuras_memoria();
+
+    memoria_principal = malloc(config_data_memoria.TAM_MEMORIA);
+
+    //Creo el archivo de swap si no existe
+    FILE* archivo_swap = fopen("swapfile.bin", "ab+");
+    if (!archivo_swap) {
+        log_error(logger_memoria, "No se pudo crear swapfile.bin");
+        exit(1);
+    }
+
+    log_info(logger_memoria, "swapfile.bin verificado o creado correctamente");
+
+    
 
     int servidor_memoria_K = iniciarServidorMemoria(config_data_memoria.PUERTO_ESCUCHA);
     int servidor_memoria_CPU = iniciarServidorMemoria(config_data_memoria.PUERTO_ESCUCHA);
@@ -39,8 +55,10 @@ int main() {
 
     //finalizo el modulo
     log_destroy(logger_memoria);
+    free(memoria_principal);
     close(servidor_memoria_CPU);
     close(servidor_memoria_K);
+    fclose(archivo_swap);
     return 0;
 }
 
@@ -54,8 +72,8 @@ void* gestionar_hilo_cpu(void* arg){
     while(1){
         //CPU me manda un paquete
 
-        t_paquete_cpu* paquete = recibir_paquete_cpu(cliente_CPU);// recibo los pseudocodigos de Kernel
-        int bytes_recibidos = recv(cliente_CPU, &paquete, sizeof(t_paquete_cpu), 0);
+        t_paquete_CPU* paquete = recibir_paquete_cpu(cliente_CPU);// recibo los pseudocodigos de Kernel
+        int bytes_recibidos = recv(cliente_CPU, &paquete, sizeof(t_paquete_CPU), 0);
 
         /*Detecto si me llego un mensaje sin errores*/
         if(bytes_recibidos <= 0){
@@ -68,11 +86,38 @@ void* gestionar_hilo_cpu(void* arg){
         //entro a switcher los codigos de operacion para saber que es lo que tengo que hacer (las funciones se desarrollan en el Checkpoin 3)
         switch (operacion)
         {
+            case P_INSTRUCCION:
+                enviar_instruccion(cliente_CPU, paquete, logger_memoria);
+            break;
+
             case ACTUALIZAR_PC:
             break;
+
+            case R_MEM:
+                recibir_lectura_memoria(cliente_CPU, paquete);
+            break;
+
+            case W_MEM:
+                recibir_escritura_memoria(cliente_CPU, paquete);
+            break;
+
+            case PAG_COMPLETA:
+                recibir_pagina_completa(cliente_CPU, paquete);
+            break;
+
+            case MARCO:
+                recibir_marco(cliente_CPU, paquete);
+            break;
+
+            case ACTUALIZAR_MEM:
+                recibir_actualizar_memoria(cliente_CPU, paquete);
+            break;
+
         } 
     
     // finalizo el while eliminado el paquete
+    free(paquete->buffer->stream);
+    free(paquete->buffer);
     free(paquete);
     }
     
@@ -95,16 +140,17 @@ void* gestionar_hilo_kernel(void* arg){
     switch (operacion)
     {
     case CREACION_PROCESO:
-        procesar_creacion_proceso(paquete, cliente_kernel, pseudocodigo, logger_memoria); // Esta mockeado, siempre se devuelve 1
+        procesar_creacion_proceso(paquete, cliente_kernel); // Esta mockeado, siempre se devuelve 1
         break;
 
     case FINALIZACION_PROCESO:
+        procesar_finalizacion_proceso(paquete, cliente_kernel);
         break;
 
-    case CREACION_HILO:
+    case SUSPENCION_PROCESO:
         break;
     
-    case FINALIZACION_HILO:
+    case DES_SUSPENCION_PROCESO:
         break;
     
     case MEMORY_DUMP:

@@ -28,19 +28,38 @@ typedef struct
     int RETARDO_SWAP;
     char* LOG_LEVEL;
     char* DUMP_PATH;
+    char* PATH_INSTRUCCIONES;
 }config_memoria;
+
+typedef struct {
+    int numero_pagina;
+    int presente;
+    int marco;
+    int usado; // Si esta en swap o no
+    int modificado; // Para saber si es necesario modificar el SWAP 
+} t_entrada_pagina;
+
+// Estructura de tabla multinivel
+typedef struct{
+    bool es_hoja;
+    union {
+        t_list* tablas_hijas;
+        t_list* entradas_pagina;
+    } contenido;
+} t_nivel_tabla;
 
 // Estructura de proceso
 typedef struct {
     int pid;
     t_list* instrucciones;
+    t_nivel_tabla* tabla_paginas;
 } Proceso;
 
 typedef enum{
     CREACION_PROCESO,
+    SUSPENCION_PROCESO,
+    DES_SUSPENCION_PROCESO,
     FINALIZACION_PROCESO,
-    CREACION_HILO,
-    FINALIZACION_HILO,
     MEMORY_DUMP,
 }t_operaciones_kernel;
 
@@ -50,18 +69,44 @@ typedef struct {
 } t_paquete_kernel;
 
 typedef enum{
-    ACTUALIZAR_PC,
+    ACTUALIZAR_PC, //Por el momento se desestima.
+    P_INSTRUCCION,
+    R_MEM,
+    W_MEM,
+    PAG_COMPLETA,
+    MARCO,
+    ACTUALIZAR_MEM
 }t_operaciones_cpu;
 
 typedef struct {
     t_operaciones_cpu codigo_operacion;
-    int pid;
-    int pc;
-} t_paquete_cpu;
+    t_buffer* buffer;
+} t_paquete_CPU;
 
+typedef struct {
+    int accesos_tablas_paginas;
+    int instrucciones_solicitadas;
+    int bajadas_a_swap;
+    int subidas_a_memoria;
+    int lecturas_memoria;
+    int escrituras_memoria;
+} t_metricas_proceso;
+
+
+extern t_dictionary* tablas_por_proceso;  
+extern pthread_mutex_t tabla_mxt;
+extern pthread_mutex_t id_tabla_mxt;
 extern t_dictionary* pseudocodigo;
 extern t_log* logger_memoria;
 extern pthread_mutex_t pseudocodigo_mtx;
+extern config_memoria config_data_memoria;
+extern int contador_id_tabla;
+extern t_dictionary *marcos_por_pid;     // Diccionario PID → lista de marcos asignados
+extern bool* marcos_libres; // Bitmap de marcos
+extern int total_marcos;
+extern void* memoria_principal;
+extern t_dictionary* metricas_por_pid; // clave = string del PID, valor = t_metricas_proceso*
+extern pthread_mutex_t metricas_mtx;
 
 
 config_memoria inicializarConfiguracionMemoria(void);
@@ -69,12 +114,31 @@ int iniciarServidorMemoria(int);
 void handshake_recibidos(int, int);
 void* gestionar_hilo_cpu (void*);
 void* gestionar_hilo_kernel (void*);
-void almacenar_pseudocodigo(int, char*, t_dictionary*);
+void almacenar_pseudocodigo(int, char*);
 t_paquete_kernel* recibir_paquete_kernel(int);
-t_paquete_cpu* recibir_paquete_cpu(int);
-void crear_proceso(int, char*, int, t_dictionary*, t_log*);
-char* deserializar_crear_proceso(t_buffer*, int*);
-void procesar_creacion_proceso(t_paquete_kernel*, int, t_dictionary*, t_log*);
-void prueba_logger_y_diccionario(void);
+t_paquete_CPU* recibir_paquete_cpu(int);
+void inicializar_metricas(int);
+void inicializar_estructuras_memoria();
+void procesar_creacion_proceso(t_paquete_kernel*, int);
+char* deserializar_crear_proceso(t_buffer*, int*, int*);
+int generar_id_tabla();
+t_nivel_tabla* crear_tabla_nivel(int, int*, int);
+void inicializar_proceso(int, int, int);
+void suspender_proceso(int); // Ya incluida
+void reanudar_proceso(int, int);
+void procesar_finalizacion_proceso(t_paquete_kernel*, int);
+void liberar_tabla_nivel(t_nivel_tabla*);
+void finalizar_proceso(int);
 char* obtener_instruccion(int, int); 
+void retardo(int);
+void enviar_paquete_instruccion(int, char*, t_log*, int);
+void enviar_instruccion(int, t_paquete_CPU*, t_log*);
+void deserializar_buffer(int, t_paquete_CPU*, int*, int*, int*);
+void recibir_lectura_memoria(int, t_paquete_CPU*);
+void marcar_modificado_en_tabla(t_nivel_tabla*, int);
+void recibir_escritura_memoria(int, t_paquete_CPU*);
+void recibir_pagina_completa(int, t_paquete_CPU*);
+void recibir_marco(int, t_paquete_CPU*);
+void recibir_actualizar_memoria(int, t_paquete_CPU*);
+
 #endif /* UTILSMEMORIA_H_ */
