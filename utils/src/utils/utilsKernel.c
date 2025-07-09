@@ -189,6 +189,7 @@ void* planificador_largo_plazo(void* arg) {
 
                 pthread_mutex_lock(&mutex_cola_ready);
                 mover_proceso(NULL, cola_ready, p, READY);
+                verificar_desalojo_srt(p);
                 pthread_mutex_unlock(&mutex_cola_ready);
 
                 // Señala que hay un proceso listo en READY
@@ -221,6 +222,7 @@ void* planificador_largo_plazo(void* arg) {
 
                     pthread_mutex_lock(&mutex_cola_ready);
                     mover_proceso(NULL, cola_ready, p, READY);
+                    verificar_desalojo_srt(p);
                     pthread_mutex_unlock(&mutex_cola_ready);
 
                     // Señala que hay un proceso listo en READY
@@ -261,6 +263,7 @@ void* planificador_largo_plazo(void* arg) {
 
                 pthread_mutex_lock(&mutex_cola_ready);
                 mover_proceso(NULL, cola_ready, pcb_min, READY);
+                verificar_desalojo_srt(pcb_min);
                 pthread_mutex_unlock(&mutex_cola_ready);
 
                 // Señala que hay un proceso listo en READY
@@ -587,6 +590,7 @@ void* atender_io(void* ptr_socket) {
             if (proceso != NULL) {
                 pthread_mutex_lock(&mutex_cola_ready);
                 mover_proceso(NULL, cola_ready, proceso, READY);
+                verificar_desalojo_srt(proceso);
                 pthread_mutex_unlock(&mutex_cola_ready);
                 sem_post(&sem_procesos_en_ready);
 
@@ -667,5 +671,32 @@ void* planificador_mediano_plazo(void* arg) {
     }
     return NULL;
 }
+
+void verificar_desalojo_srt(pcb* recien_llegado) {
+    if (strcmp(config_kernel_global.ALGORITMO_CORTO_PLAZO, "SRT") != 0)
+        return;
+
+    pthread_mutex_lock(&mutex_cola_exec);
+    if (list_is_empty(cola_exec)) {
+        pthread_mutex_unlock(&mutex_cola_exec);
+        return;
+    }
+
+    pcb* ejecutando = list_get(cola_exec, 0);
+    double rafaga_actual = estimar_rafaga(ejecutando);
+    double rafaga_nueva = estimar_rafaga(recien_llegado);
+
+    pthread_mutex_unlock(&mutex_cola_exec);
+
+    if (rafaga_nueva < rafaga_actual) {
+        log_info(logger_kernel, "## (%d) Desalojará a PID=%d por menor ráfaga estimada (%.2f < %.2f)",
+                 recien_llegado->pid, ejecutando->pid, rafaga_nueva, rafaga_actual);
+
+        int op = INTERRUPCION;
+        send(cliente_cpu_interrupt, &op, sizeof(int), 0);
+        send(cliente_cpu_interrupt, &ejecutando->pid, sizeof(int), 0);
+    }
+}
+
 
 
