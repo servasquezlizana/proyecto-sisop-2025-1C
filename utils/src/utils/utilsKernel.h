@@ -1,4 +1,4 @@
-/*#ifndef UTILS_KERNEL_H_
+#ifndef UTILS_KERNEL_H_
 #define UTILS_KERNEL_H_
 
 #include <commons/log.h>
@@ -153,4 +153,4 @@ pcb* buscar_y_remover_de_lista_por_pid(t_list* lista, int pid);
 
 
 
-#endif /* UTILS_KERNEL_H_ */*/
+#endif /* UTILS_KERNEL_H_ */
