@@ -376,6 +376,18 @@ pcb* buscar_y_remover_de_exec(int pid) {
     return NULL;
 }
 
+pcb* buscar_y_remover_de_lista_por_pid(t_list* lista, int pid) {
+    for (int i = 0; i < list_size(lista); i++) {
+        pcb* proceso = list_get(lista, i);
+        if (proceso->pid == pid) {
+            list_remove(lista, i);
+            return proceso;
+        }
+    }
+    return NULL;
+}
+
+
 
 
 // Handler de DISPATCH (CPU)
