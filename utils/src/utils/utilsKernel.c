@@ -25,105 +25,6 @@ config_kernel cargar_config_kernel() {
     return cfg;
 }
 
-// Atiende las conexiones de DISPATCH de CPU
-void* atender_dispatch(void* ptr_socket){
-    int server_dispatch = *(int*)ptr_socket;
-    cliente_cpu_dispatch = esperar_cliente(server_dispatch, logger_kernel);
-
-    recibirHandshake(2, 1, cliente_cpu_dispatch);
-    log_info(logger_kernel, "Conexión recibida en DISPATCH de CPU: socket %d", cliente_cpu_dispatch);
-
-    while (1) {
-        int pid;
-        int motivo;
-
-        // Recibe el PID y el motivo (EXIT o IO) desde la CPU
-        int bytes = recv(cliente_cpu_dispatch, &pid, sizeof(int), MSG_WAITALL);
-        if (bytes <= 0) break;
-        recv(cliente_cpu_dispatch, &motivo, sizeof(int), MSG_WAITALL);
-
-        // Maneja el motivo recibido
-        if (motivo == 0) { // 0: EXIT
-            pthread_mutex_lock(&mutex_cola_exec);
-            pcb* proceso = buscar_y_remover_de_exec(pid);
-            pthread_mutex_unlock(&mutex_cola_exec);
-
-            cambiar_estado(proceso, EXIT);
-            log_info(logger_kernel, "## (%d) Finalizó y pasó a EXIT", pid);
-        } else if (motivo == 1) { // 1: IO
-            // Reenvía el pedido de IO al módulo IO
-            int tiempo = 3;
-            send(cliente_io_global, &pid, sizeof(int), 0);
-            send(cliente_io_global, &tiempo, sizeof(int), 0);
-        }
-    }
-
-    return NULL;
-}
-
-// Atiende las conexiones de INTERRUPT de CPU
-void* atender_interrupt(void* ptr_socket){
-    int server_interrupt = *(int*)ptr_socket;
-    int cliente_cpu_interrupt = esperar_cliente(server_interrupt, logger_kernel);
-    recibirHandshake(5, 1, cliente_cpu_interrupt);
-
-    // Conexión de interrupciones establecida
-    log_info(logger_kernel, "Conexión recibida en INTERRUPT de CPU: socket %d", cliente_cpu_interrupt);
-
-    return NULL;
-}
-
-// Atiende las conexiones del módulo IO y gestiona bloqueos de procesos
-void* atender_io(void* ptr_socket) {
-    int server_io = *(int*)ptr_socket;
-    int cliente_io = esperar_cliente(server_io, logger_kernel);
-    recibirHandshake(4, 1, cliente_io);
-    log_info(logger_kernel, "Conexión recibida de IO: socket %d", cliente_io);
-
-    while (1) {
-        int pid;
-        int tiempo_bloqueo;
-
-        // Recibe el PID y el tiempo de bloqueo desde el módulo IO
-        int bytes = recv(cliente_io, &pid, sizeof(int), 0);
-        if (bytes <= 0) break;
-        recv(cliente_io, &tiempo_bloqueo, sizeof(int), 0);
-
-        log_info(logger_kernel, "## (%d) Bloqueado por IO %d seg", pid, tiempo_bloqueo);
-
-        // Busca el proceso en EXEC y lo pasa a BLOCKED
-        pthread_mutex_lock(&mutex_cola_exec);
-        pcb* proceso = NULL;
-        for (int i = 0; i < list_size(cola_exec); i++) {
-            pcb* p = list_get(cola_exec, i);
-            if (p->pid == pid) {
-                proceso = p;
-                list_remove(cola_exec, i);
-                break;
-            }
-        }
-        pthread_mutex_unlock(&mutex_cola_exec);
-
-        if (proceso != NULL) {
-            cambiar_estado(proceso, BLOCKED);
-
-            pthread_mutex_lock(&mutex_cola_blocked);
-            list_add(cola_blocked, proceso);
-            pthread_mutex_unlock(&mutex_cola_blocked);
-
-            // Simula el tiempo de bloqueo por IO
-            sleep(tiempo_bloqueo);
-
-            // Al finalizar IO, el proceso vuelve a READY
-            pthread_mutex_lock(&mutex_cola_ready);
-            mover_proceso(NULL, cola_ready, proceso, READY);
-            pthread_mutex_unlock(&mutex_cola_ready);
-
-            log_info(logger_kernel, "## (%d) IO finalizado, vuelve a READY", pid);
-        }
-    }
-    return NULL;
-}
 
 // Envía el código de handshake (como int) a un socket
 void enviar_handshake(int socket, int codigo_modulo) {
@@ -168,7 +69,7 @@ pcb* crear_pcb(unsigned int pid) {
     nuevo_pcb->me[NEW]++;
     nuevo_pcb->estimacion_anterior = config_kernel_global.ESTIMACION_INICIAL; // Usar la global
     nuevo_pcb->ultima_rafaga_real = 0;
-    printf(" proceso PID %d creado en estado NEW\n", nuevo_pcb->pid);
+    log_info(logger_kernel, "## (%d) Se crea el proceso - Estado: NEW", nuevo_pcb->pid);
     return nuevo_pcb;
 }
 
@@ -186,7 +87,7 @@ void cambiar_estado(pcb* pcb, estado_proceso nuevo_estado) {
     time_t ahora = time(NULL);
     time_t duracion = ahora - pcb->tiempo_inicio_estado;
     pcb->mt[pcb->estado_actual] += duracion;
-    log_info(logger_kernel, "## (%d) Estado: %s → %s", pcb->pid, estado_to_string(pcb->estado_actual), estado_to_string(nuevo_estado));
+    log_info(logger_kernel, "## (%d) Pasa del estado %s al estado %s", pcb->pid, estado_to_string(pcb->estado_actual), estado_to_string(nuevo_estado)); // LOG OBLIGATORIO
     pcb->estado_actual = nuevo_estado;
     pcb->tiempo_inicio_estado = ahora;
     pcb->me[nuevo_estado]++;
@@ -288,6 +189,7 @@ void* planificador_largo_plazo(void* arg) {
 
                 pthread_mutex_lock(&mutex_cola_ready);
                 mover_proceso(NULL, cola_ready, p, READY);
+                verificar_desalojo_srt(p);
                 pthread_mutex_unlock(&mutex_cola_ready);
 
                 // Señala que hay un proceso listo en READY
@@ -320,6 +222,7 @@ void* planificador_largo_plazo(void* arg) {
 
                     pthread_mutex_lock(&mutex_cola_ready);
                     mover_proceso(NULL, cola_ready, p, READY);
+                    verificar_desalojo_srt(p);
                     pthread_mutex_unlock(&mutex_cola_ready);
 
                     // Señala que hay un proceso listo en READY
@@ -360,6 +263,7 @@ void* planificador_largo_plazo(void* arg) {
 
                 pthread_mutex_lock(&mutex_cola_ready);
                 mover_proceso(NULL, cola_ready, pcb_min, READY);
+                verificar_desalojo_srt(pcb_min);
                 pthread_mutex_unlock(&mutex_cola_ready);
 
                 // Señala que hay un proceso listo en READY
@@ -470,5 +374,329 @@ pcb* buscar_y_remover_de_exec(int pid) {
     }
     return NULL;
 }
+
+
+
+// Handler de DISPATCH (CPU)
+
+void* atender_dispatch(void* ptr_socket) {
+    int server_dispatch = *(int*)ptr_socket;
+    cliente_cpu_dispatch = esperar_cliente(server_dispatch, logger_kernel);
+
+    recibirHandshake(PROCESSO, 1, cliente_cpu_dispatch);
+    log_info(logger_kernel, "Conexión recibida en DISPATCH de CPU: socket %d", cliente_cpu_dispatch);
+
+    while (1) {
+        t_operaciones_cpu_kernel cod_op;
+        int bytes = recv(cliente_cpu_dispatch, &cod_op, sizeof(t_operaciones_cpu_kernel), MSG_WAITALL);
+        if (bytes <= 0) break;
+
+        switch (cod_op) {
+            case SYSCALL: {
+                int pid, linea;
+                recv(cliente_cpu_dispatch, &pid, sizeof(int), MSG_WAITALL);
+                recv(cliente_cpu_dispatch, &linea, sizeof(int), MSG_WAITALL);
+
+                pcb* p = buscar_y_remover_de_exec(pid);
+                if (!p) {
+                    log_error(logger_kernel, "No se encontró el PCB en EXEC para PID %d", pid);
+                    break;
+                }
+
+                log_info(logger_kernel, "## (%d) - Solicitó syscall", pid);
+
+                char* instruccion = obtener_instruccion(p, linea);  // Necesita que CPU le pase la instrucción
+                char** partes = string_split(instruccion, " ");
+
+                if (strcmp(partes[0], "IO") == 0) {
+                    char* dispositivo = partes[1];
+                    int tiempo = atoi(partes[2]);
+
+                    if (!existe_io(dispositivo)) {
+                        log_error(logger_kernel, "## (%d) - Dispositivo IO '%s' no existe. Proceso finalizado.", pid, dispositivo);
+                        cambiar_estado(p, EXIT);
+                        list_add(cola_exit, p);
+                    } else {
+                        bloquear_por_io(p, dispositivo, tiempo);
+                    }
+
+                } else if (strcmp(partes[0], "DUMP_MEMORY") == 0) {
+                    if (!dump_memoria(p->pid)) {
+                        log_error(logger_kernel, "## (%d) - Dump falló. Proceso finalizado.", pid);
+                        cambiar_estado(p, EXIT);
+                        list_add(cola_exit, p);
+                    } else {
+                        cambiar_estado(p, READY);
+                        pthread_mutex_lock(&mutex_cola_ready);
+                        list_add(cola_ready, p);
+                        pthread_mutex_unlock(&mutex_cola_ready);
+                        sem_post(&sem_procesos_en_ready);
+                    }
+
+                } else if (strcmp(partes[0], "EXIT") == 0) {
+                    cambiar_estado(p, EXIT);
+                    list_add(cola_exit, p);
+                    imprimir_metricas(p);
+
+                } else if (strcmp(partes[0], "INIT_PROC") == 0) {
+                    char* archivo = partes[1];
+                    int tamanio = atoi(partes[2]);
+                    crear_nuevo_proceso(archivo, tamanio);
+
+                    // El proceso que ejecutó INIT_PROC continúa en EXEC
+                    pthread_mutex_lock(&mutex_cola_exec);
+                    list_add(cola_exec, p);
+                    pthread_mutex_unlock(&mutex_cola_exec);
+                }
+
+                string_array_destroy(partes);
+                free(instruccion);
+                break;
+            }
+
+            case NEW_CPU: {
+                int id_cpu;
+                recv(cliente_cpu_dispatch, &id_cpu, sizeof(int), MSG_WAITALL);
+                log_info(logger_kernel, "NEW_CPU recibido: id_cpu=%d", id_cpu);
+                int ok = 1;
+                send(cliente_cpu_dispatch, &ok, sizeof(int), 0);
+                break;
+            }
+            default:
+                log_warning(logger_kernel, "Código de operación desconocido en DISPATCH: %d", cod_op);
+                break;
+        }
+    }
+    return NULL;
+}
+
+char* obtener_instruccion(pcb* p, int linea) {
+    // Esta función debería pedírsela a Memoria, pero como placeholder:
+    // Suponé que la CPU ya nos mandó la instrucción como string
+    // Entonces mejor hacer que CPU nos mande la instrucción completa en vez de solo el número de línea
+    char buffer[256];
+    int length;
+    recv(cliente_cpu_dispatch, &length, sizeof(int), MSG_WAITALL);
+    recv(cliente_cpu_dispatch, buffer, length, MSG_WAITALL);
+    buffer[length] = '\0';
+    return strdup(buffer);
+}
+
+bool existe_io(char* nombre) {
+    return strcmp(nombre, "DISPOSITIVO_IO") == 0;
+}
+
+void bloquear_por_io(pcb* p, char* dispositivo, int tiempo) {
+    cambiar_estado(p, BLOCKED);
+
+    pthread_mutex_lock(&mutex_cola_blocked);
+    list_add(cola_blocked, p);
+    pthread_mutex_unlock(&mutex_cola_blocked);
+
+    // Enviar solicitud a IO
+    t_operaciones_kernel_io cod_op = IO_SOLICITUD;
+    send(cliente_io_global, &cod_op, sizeof(int), 0);
+    send(cliente_io_global, &p->pid, sizeof(int), 0);
+    send(cliente_io_global, &tiempo, sizeof(int), 0);
+
+    sem_post(&sem_procesos_en_blocked);
+    log_info(logger_kernel, "## (%d) - Bloqueado en IO %s por %dms", p->pid, dispositivo, tiempo);
+}
+
+bool dump_memoria(int pid) {
+    int socket_memoria = crear_conexion(config_kernel_global.IP_MEMORIA, config_kernel_global.PUERTO_MEMORIA, logger_kernel, NULL);
+    if (socket_memoria == -1) return false;
+
+    int cod_op = MEMORY_DUMP;
+    send(socket_memoria, &cod_op, sizeof(int), 0);
+    send(socket_memoria, &pid, sizeof(int), 0);
+
+    int resultado;
+    int bytes = recv(socket_memoria, &resultado, sizeof(int), 0);
+    close(socket_memoria);
+
+    return bytes > 0 && resultado == 1;
+}
+
+void crear_nuevo_proceso(char* archivo, int tamanio) {
+    static int siguiente_pid = 1000;
+    pcb* nuevo = crear_pcb(siguiente_pid++);
+    nuevo->memoria_requerida = tamanio;
+
+    pthread_mutex_lock(&mutex_cola_new);
+    list_add(cola_new, nuevo);
+    pthread_mutex_unlock(&mutex_cola_new);
+
+    sem_post(&sem_procesos_en_new_o_suspended_ready);
+
+    log_info(logger_kernel, "## (%d) - INIT_PROC: Nuevo proceso con archivo '%s' y tamaño %d", nuevo->pid, archivo, tamanio);
+}
+
+
+
+
+// Handler de INTERRUPT (CPU)
+
+void* atender_interrupt(void* ptr_socket) {
+    int server_interrupt = *(int*)ptr_socket;
+    cliente_cpu_interrupt = esperar_cliente(server_interrupt, logger_kernel);
+    recibirHandshake(INTERRUPCION, 1, cliente_cpu_interrupt);
+
+    log_info(logger_kernel, "Conexión recibida en INTERRUPT de CPU: socket %d", cliente_cpu_interrupt);
+
+    while (1) {
+        t_operaciones_cpu_kernel cod_op;
+        int bytes = recv(cliente_cpu_interrupt, &cod_op, sizeof(t_operaciones_cpu_kernel), MSG_WAITALL);
+        if (bytes <= 0) break;
+
+        if (cod_op == INTERRUPCION) {
+            int pid;
+            recv(cliente_cpu_interrupt, &pid, sizeof(int), MSG_WAITALL);
+            log_info(logger_kernel, "Interrupción enviada a CPU para PID=%d", pid);
+            int ok_pid;
+            recv(cliente_cpu_interrupt, &ok_pid, sizeof(int), MSG_WAITALL);
+            log_info(logger_kernel, "CPU confirmó interrupción para PID=%d", ok_pid);
+        }
+    }
+    return NULL;
+}
+
+
+// Handler de IO
+
+void* atender_io(void* ptr_socket) {
+    int server_io = *(int*)ptr_socket;
+    cliente_io_global = esperar_cliente(server_io, logger_kernel);
+    recibirHandshake(IO_SOLICITUD, 1, cliente_io_global);
+    log_info(logger_kernel, "Conexión recibida de IO: socket %d", cliente_io_global);
+
+    while (1) {
+        t_operaciones_kernel_io cod_op;
+        int bytes = recv(cliente_io_global, &cod_op, sizeof(t_operaciones_kernel_io), MSG_WAITALL);
+        if (bytes <= 0) break;
+
+        if (cod_op == IO_SOLICITUD) {
+            int pid, sleeping_time;
+            pcb* proceso = NULL;
+            recv(cliente_io_global, &pid, sizeof(int), MSG_WAITALL);
+            recv(cliente_io_global, &sleeping_time, sizeof(int), MSG_WAITALL);
+            log_info(logger_kernel, "## (%d) - Bloqueado por IO: %s", pid, "DISPOSITIVO_IO"); // LOG OBLIGATORIO
+
+            // Primero buscamos en BLOCKED
+            pthread_mutex_lock(&mutex_cola_blocked);
+            proceso = buscar_y_remover_de_lista_por_pid(cola_blocked, pid);
+            pthread_mutex_unlock(&mutex_cola_blocked);
+
+            if (proceso != NULL) {
+                pthread_mutex_lock(&mutex_cola_ready);
+                mover_proceso(NULL, cola_ready, proceso, READY);
+                verificar_desalojo_srt(proceso);
+                pthread_mutex_unlock(&mutex_cola_ready);
+                sem_post(&sem_procesos_en_ready);
+
+                log_info(logger_kernel, "## (%d) - Desbloqueado de IO, pasa a READY", pid);
+                continue;
+            }
+
+            // Si no estaba en BLOCKED, probamos en SUSPENDED_BLOCKED
+            pthread_mutex_lock(&mutex_cola_suspended_blocked);
+            proceso = buscar_y_remover_de_lista_por_pid(cola_suspended_blocked, pid);
+            pthread_mutex_unlock(&mutex_cola_suspended_blocked);
+
+            if (proceso != NULL) {
+                pthread_mutex_lock(&mutex_cola_suspended_ready);
+                mover_proceso(NULL, cola_suspended_ready, proceso, SUSPENDED_READY);
+                pthread_mutex_unlock(&mutex_cola_suspended_ready);
+                sem_post(&sem_procesos_en_new_o_suspended_ready);
+
+                log_info(logger_kernel, "## (%d) - Desbloqueado de IO, pasa a SUSPENDED_READY", pid);
+                continue;
+            }
+
+            log_error(logger_kernel, "## (%d) - No se encontró el proceso en BLOCKED ni SUSPENDED_BLOCKED", pid);
+        }
+    }
+    return NULL;
+}
+
+
+// Planificador Mediano Plazo
+
+void* planificador_mediano_plazo(void* arg) {
+    while (1) {
+        sem_wait(&sem_procesos_en_blocked);
+
+        pthread_mutex_lock(&mutex_cola_blocked);
+        for (int i = 0; i < list_size(cola_blocked); i++) {
+            pcb* p = list_get(cola_blocked, i);
+
+            time_t ahora = time(NULL);
+            if (difftime(ahora, p->tiempo_inicio_estado) > 5) {
+                list_remove(cola_blocked, i);
+                pthread_mutex_unlock(&mutex_cola_blocked);
+
+                pthread_mutex_lock(&mutex_cola_suspended_blocked);
+                mover_proceso(NULL, cola_suspended_blocked, p, SUSPENDED_BLOCKED);
+                pthread_mutex_unlock(&mutex_cola_suspended_blocked);
+
+                log_info(logger_kernel, "## (%d) Suspendido por bloqueo prolongado", p->pid);
+
+                pthread_mutex_lock(&mutex_cola_blocked);
+                i--;
+            }
+        }
+        pthread_mutex_unlock(&mutex_cola_blocked);
+
+        pthread_mutex_lock(&mutex_cola_suspended_blocked);
+        for (int i = 0; i < list_size(cola_suspended_blocked); i++) {
+            pcb* p = list_get(cola_suspended_blocked, i);
+            // Aquí deberías agregar lógica real de IO finalizado
+            if (0) {
+                list_remove(cola_suspended_blocked, i);
+                pthread_mutex_unlock(&mutex_cola_suspended_blocked);
+
+                pthread_mutex_lock(&mutex_cola_suspended_ready);
+                mover_proceso(NULL, cola_suspended_ready, p, SUSPENDED_READY);
+                pthread_mutex_unlock(&mutex_cola_suspended_ready);
+
+                sem_post(&sem_procesos_en_new_o_suspended_ready);
+
+                pthread_mutex_lock(&mutex_cola_suspended_blocked);
+                i--;
+            }
+        }
+        pthread_mutex_unlock(&mutex_cola_suspended_blocked);
+
+        sleep(1);
+    }
+    return NULL;
+}
+
+void verificar_desalojo_srt(pcb* recien_llegado) {
+    if (strcmp(config_kernel_global.ALGORITMO_CORTO_PLAZO, "SRT") != 0)
+        return;
+
+    pthread_mutex_lock(&mutex_cola_exec);
+    if (list_is_empty(cola_exec)) {
+        pthread_mutex_unlock(&mutex_cola_exec);
+        return;
+    }
+
+    pcb* ejecutando = list_get(cola_exec, 0);
+    double rafaga_actual = estimar_rafaga(ejecutando);
+    double rafaga_nueva = estimar_rafaga(recien_llegado);
+
+    pthread_mutex_unlock(&mutex_cola_exec);
+
+    if (rafaga_nueva < rafaga_actual) {
+        log_info(logger_kernel, "## (%d) Desalojará a PID=%d por menor ráfaga estimada (%.2f < %.2f)",
+                 recien_llegado->pid, ejecutando->pid, rafaga_nueva, rafaga_actual);
+
+        int op = INTERRUPCION;
+        send(cliente_cpu_interrupt, &op, sizeof(int), 0);
+        send(cliente_cpu_interrupt, &ejecutando->pid, sizeof(int), 0);
+    }
+}
+
 
 
