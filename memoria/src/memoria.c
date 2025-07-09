@@ -148,13 +148,16 @@ void* gestionar_hilo_kernel(void* arg){
         break;
 
     case SUSPENCION_PROCESO:
+        procesar_suspension_proceso(paquete, cliente_kernel);
         break;
     
     case DES_SUSPENCION_PROCESO:
+        procesar_desuspension_proceso(paquete,cliente_kernel);
         break;
     
     case MEMORY_DUMP:
-        break;    
+        dump_memoria();
+        break;
     }
     free(paquete->buffer->stream);
     free(paquete->buffer);
