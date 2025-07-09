@@ -106,8 +106,6 @@ extern int cliente_cpu_interrupt;
 extern int conexion_memoria;
 
 
-
-
 void iniciar_parametros_globales();
 void servidor_dispatch();
 void servidor_interrupt();
@@ -140,6 +138,7 @@ void* planificador_mediano_plazo(void* arg);
 void* atender_dispatch(void* ptr_socket);
 void* atender_interrupt(void* ptr_socket);
 void* atender_io(void* ptr_socket);
+void verificar_desalojo_srt(pcb* recien_llegado);
 
 
 
