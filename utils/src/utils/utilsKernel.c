@@ -1,3 +1,4 @@
+/*
 #include "utilsKernel.h"
 #define SOLICITAR_MEMORIA 1
 
@@ -700,3 +701,4 @@ void verificar_desalojo_srt(pcb* recien_llegado) {
 
 
 
+*/

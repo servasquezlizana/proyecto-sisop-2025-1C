@@ -1,4 +1,4 @@
-#include <stdio.h>
+/*#include <stdio.h>
 #include <utils/utilsKernel.h>
 
 // Globales
@@ -97,4 +97,4 @@ int main() {
     close(server_interrupt);
     close(server_io);
     return 0;
-}
+}*/

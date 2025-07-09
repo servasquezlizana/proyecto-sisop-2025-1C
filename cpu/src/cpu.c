@@ -4,7 +4,7 @@
 int main(int argc, char* argv[]){
     identificador = argv[1];
     iniciar_parametros_globales();
-    //iniciar_conexion_modulos();
+    iniciar_conexion_modulos();
     crear_estructuras_tlb_cache();
     pthread_t hilo_cicloDeEjecucion;
 	pthread_create(&hilo_cicloDeEjecucion, NULL, (void*)cicloDeEjecucion, NULL);
@@ -36,10 +36,13 @@ void iniciar_parametros_globales()
     char* archivo_logger_obligatorio = string_new();
     char* nombre_cpu = string_new();
     string_append(&archivo_logger_obligatorio, "cpu_");
-    string_append(&archivo_logger_obligatorio, identificador);
+    //string_append(&archivo_logger_obligatorio, identificador);
+    string_append(&archivo_logger_obligatorio, "cpu1");
     string_append(&archivo_logger_obligatorio, "_log_obligatorio.log");
     string_append(&nombre_cpu, "cpu_");
-    string_append(&nombre_cpu, identificador);
+    //string_append(&nombre_cpu, identificador);
+    string_append(&nombre_cpu, "cpu1");
+
     
     logger_obligatorio_cpu = log_create(archivo_logger_obligatorio, nombre_cpu, 1, LOG_LEVEL_INFO);
     
@@ -70,15 +73,15 @@ void iniciar_conexion_modulos()
 void canal_dispatch()
 {
     fd_conexion_server_dispatch = crear_conexion(ip_kernel, puerto_escucha_dispatch, logger_cpu, "CANAL DISPATCH");
-    enviarHandshake(1, 2, fd_conexion_server_dispatch);
-    enviarPaqueteKernel(fd_conexion_server_dispatch, NEW_CPU, identificador);
+    //enviarHandshake(1, 2, fd_conexion_server_dispatch);
+    //enviarPaqueteKernel(fd_conexion_server_dispatch, NEW_CPU, identificador);
 }
 
 void canal_interrupt()
 {
     fd_conexion_server_interrupt = crear_conexion(ip_kernel, puerto_escucha_interrupt, logger_cpu, "CANAL INTERRUPT");
-    enviarHandshake(1, 5, fd_conexion_server_interrupt);
-    enviarPaqueteKernel(fd_conexion_server_interrupt, NEW_CPU, identificador);
+    //enviarHandshake(1, 5, fd_conexion_server_interrupt);
+    //enviarPaqueteKernel(fd_conexion_server_interrupt, NEW_CPU, identificador);
 
 }
 
@@ -324,14 +327,14 @@ void ejecutar_operacion_write_read(char* direccion_logica, char* datos, char* ta
         }
     }else{ //CACHE DESHABILITADA
         if(caso == READ){
-            enviarPaqueteMemoria(fd_conexion_server_memoria, R_MEM, pid_pc->pid,df_log, tamanio);
+            enviarPaqueteMemoria(fd_conexion_server_memoria, R_MEM, &(pid_pc->pid),df_log, tamanio);
             char* pagina_leida = (char*)recibirPaqueteMemoria(fd_conexion_server_memoria);
             printf("%s\n", pagina_leida);
             log_info(logger_obligatorio_cpu, "## %s ## PID: %d - Acción: Lectura - Dirección Física: %s - Valor: %s", identificador, pid_pc->pid, df_log, pagina_leida);
             free(pagina_leida);
         }else if(caso == WRITE){
             log_info(logger_obligatorio_cpu, "## %s ## PID: %d - Acción: ESCRITURA - Dirección Física: %s - Valor: %s", identificador, pid_pc->pid, df_log, datos);
-            enviarPaqueteMemoria(fd_conexion_server_memoria, W_MEM, pid_pc->pid, df_log, datos);
+            enviarPaqueteMemoria(fd_conexion_server_memoria, W_MEM, &(pid_pc->pid), df_log, datos);
             recibirOKMemoria(fd_conexion_server_memoria);
 
         }
@@ -487,7 +490,7 @@ void enviarPaqueteMemoria(int fd_conexion, int instruccion, void* valoresAEnviar
         desplazamiento += sizeof(uint32_t);
         memcpy(buffer->stream + desplazamiento, direccion_fisica, direccion_fisica_length);
         desplazamiento += direccion_fisica_length;
-        memcpy(buffer->stream + desplazamiento, &tamanio_length, sizeof(uint32_t));
+        memcpy(buffer->stream + desplazamiento, &tamanio_datos_length, sizeof(uint32_t));
         desplazamiento += sizeof(uint32_t);
         memcpy(buffer->stream + desplazamiento, tamanio_datos, tamanio_datos_length);
         free(direccion_fisica);
@@ -495,22 +498,22 @@ void enviarPaqueteMemoria(int fd_conexion, int instruccion, void* valoresAEnviar
         break;   
 
     case PAG_COMPLETA: //ACA ENVIO EL PID Y EL MARCO NUMERICOS
-        int* pid_p = (int*)valoresAEnviar;
+        int* pid_p1 = (int*)valoresAEnviar;
         int* marco_p = (int*)masValores;
         buffer->size = 2 * sizeof(uint32_t);
         buffer->stream = malloc(buffer->size);
-        memcpy(buffer->stream + desplazamiento, pid_p, sizeof(uint32_t));
+        memcpy(buffer->stream + desplazamiento, pid_p1, sizeof(uint32_t));
         desplazamiento += sizeof(uint32_t);
         memcpy(buffer->stream + desplazamiento, marco_p, sizeof(uint32_t));
         break;
 
     case MARCO: // ACA ENVIO EL PID (INT) Y LA DIRECCION LOGICA (CHAR*)
-        int* pid_p = (int*)valoresAEnviar;
+        int* pid_p2 = (int*)valoresAEnviar;
         char* direccion_logica = (char*)masValores;
         int direccion_logica_length = strlen(direccion_fisica);
         buffer->size = 2 * sizeof(uint32_t) + direccion_logica_length;
         buffer->stream = malloc(buffer->size);
-        memcpy(buffer->stream + desplazamiento, pid_p, sizeof(uint32_t));
+        memcpy(buffer->stream + desplazamiento, pid_p2, sizeof(uint32_t));
         desplazamiento += sizeof(uint32_t);
         memcpy(buffer->stream + desplazamiento, &direccion_logica_length, sizeof(uint32_t));
         desplazamiento += sizeof(uint32_t);

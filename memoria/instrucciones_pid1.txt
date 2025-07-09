@@ -1,0 +1,5 @@
+NO_OP
+NO_OP
+IO 3
+WRITE 4 5
+EXIT

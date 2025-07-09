@@ -1,4 +1,4 @@
-#ifndef UTILS_KERNEL_H_
+/*#ifndef UTILS_KERNEL_H_
 #define UTILS_KERNEL_H_
 
 #include <commons/log.h>
@@ -140,7 +140,7 @@ void* planificador_mediano_plazo(void* arg);
 void* atender_dispatch(void* ptr_socket);
 void* atender_interrupt(void* ptr_socket);
 void* atender_io(void* ptr_socket);
+void verificar_desalojo_srt(pcb* recien_llegado);
 
 
-
-#endif /* UTILS_KERNEL_H_ */
+#endif /* UTILS_KERNEL_H_ */*/

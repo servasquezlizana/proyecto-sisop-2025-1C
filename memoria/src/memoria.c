@@ -44,7 +44,7 @@ int main() {
     pthread_mutex_init(&pseudocodigo_mtx, NULL);
 
     pthread_t hilo_kernel, hilo_cpu;
-    
+
     // Pasamos la dirección de servidor_memoria a ambos hilos
     pthread_create(&hilo_cpu, NULL, gestionar_hilo_cpu, (void*)&servidor_memoria_CPU);
     pthread_create(&hilo_kernel, NULL, gestionar_hilo_kernel, (void*)&servidor_memoria_K);
@@ -65,7 +65,7 @@ int main() {
 void* gestionar_hilo_cpu(void* arg){
     int servidor_memoria = *(int*)arg;
     int cliente_CPU = esperar_cliente(servidor_memoria, logger_memoria);
-    
+
     handshake_recibidos(2, cliente_CPU);
     log_info(logger_memoria, "Servidor %d conectado con el CPU %d", servidor_memoria, cliente_CPU);
 
