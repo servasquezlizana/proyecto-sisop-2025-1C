@@ -53,8 +53,8 @@ void iniciar_parametros_globales(char* identificador)
     char* nombre_cpu_dup = string_duplicate(nombre_cpu);
     string_append(&nombre_cpu, "_logs.log");
 
-    logger_cpu = log_create(nombre_cpu, nombre_cpu_dup, 1, LOG_LEVEL_INFO);
-    logger_obligatorio_cpu = log_create(archivo_logger_obligatorio, nombre_cpu, 1, LOG_LEVEL_INFO);
+    logger_cpu = log_create(nombre_cpu, nombre_cpu_dup, 1, log_level);
+    logger_obligatorio_cpu = log_create(archivo_logger_obligatorio, nombre_cpu, 1, log_level);
 
     free(archivo_logger_obligatorio);
     free(nombre_cpu);

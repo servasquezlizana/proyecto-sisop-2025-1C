@@ -2,6 +2,7 @@
 
 int main(int argc, char* argv[]) {
     //nombre = argv[1];
+    nombre = "DISCO";
     iniciar_parametros_globales();
     iniciar_conexion_kernel();
     while(1) peticion_kernel();
@@ -22,9 +23,7 @@ void iniciar_parametros_globales()
 void iniciar_conexion_kernel()
 {
     pthread_t hilo_kernel;
-
 	pthread_create(&hilo_kernel, NULL, (void*)canal_kernel, NULL);
-
     pthread_join(hilo_kernel, NULL);
 }
 
