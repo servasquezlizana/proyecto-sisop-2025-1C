@@ -589,15 +589,80 @@ bool dump_memoria(int pid) {
 
 // Crea un nuevo proceso y lo agrega a la cola NEW
 void crear_nuevo_proceso(char* archivo, int tamanio) {
-    static int siguiente_pid = 1000;
-    pcb* nuevo = crear_pcb(siguiente_pid++);
+    static int siguiente_pid = 0;
+
+    int pid = siguiente_pid++;
+
+    if (!enviar_proceso_a_memoria(pid, tamanio, archivo)) {
+        log_error(logger_kernel, "Fallo al enviar proceso a Memoria, no se crea el PCB.");
+        return;
+    }
+
+    pcb* nuevo = crear_pcb(pid);
     nuevo->memoria_requerida = tamanio;
+
     pthread_mutex_lock(&mutex_cola_new);
     list_add(cola_new, nuevo);
     pthread_mutex_unlock(&mutex_cola_new);
+
     sem_post(&sem_procesos_en_new_o_suspended_ready);
     log_info(logger_kernel, "## (%d) - INIT_PROC: Nuevo proceso con archivo '%s' y tamaño %d", nuevo->pid, archivo, tamanio);
 }
+
+
+char* leer_pseudocodigo(const char* path) {
+    FILE* archivo = fopen(path, "r");
+    if (!archivo) {
+        perror("Error abriendo archivo de pseudocódigo");
+        return NULL;
+    }
+
+    fseek(archivo, 0, SEEK_END);
+    long tamanio = ftell(archivo);
+    rewind(archivo);
+
+    char* contenido = malloc(tamanio + 1);
+    fread(contenido, 1, tamanio, archivo);
+    contenido[tamanio] = '\0'; // Null-terminado
+
+    fclose(archivo);
+    return contenido;
+}
+
+bool enviar_proceso_a_memoria(int pid, int tamanio, const char* path_archivo) {
+    char* pseudocodigo = leer_pseudocodigo(path_archivo);
+    if (!pseudocodigo) return false;
+
+    int conexion = crear_conexion(config_kernel_global.IP_MEMORIA, config_kernel_global.PUERTO_MEMORIA, logger_kernel, NULL);
+    if (conexion < 0) {
+        log_error(logger_kernel, "No se pudo conectar a Memoria para crear proceso.");
+        free(pseudocodigo);
+        return false;
+    }
+
+    int cod_op = CREACION_PROCESO;
+    int largo_pseudocodigo = strlen(pseudocodigo) + 1;
+
+    send(conexion, &cod_op, sizeof(int), 0);
+    send(conexion, &pid, sizeof(int), 0);
+    send(conexion, &tamanio, sizeof(int), 0);
+    send(conexion, &largo_pseudocodigo, sizeof(int), 0);
+    send(conexion, pseudocodigo, largo_pseudocodigo, 0);
+
+    int respuesta;
+    recv(conexion, &respuesta, sizeof(int), 0);
+    close(conexion);
+    free(pseudocodigo);
+
+    if (respuesta != 1) {
+        log_error(logger_kernel, "Memoria rechazó la creación del proceso PID=%d", pid);
+        return false;
+    }
+
+    return true;
+}
+
+
 
 
 // DESALOJO SRT
