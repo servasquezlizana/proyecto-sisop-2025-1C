@@ -1,6 +1,237 @@
 #include <utils/utilsCPU.h>
 #include <utils/utils.h>
 
+
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <pthread.h>
+#include <unistd.h>
+#include <string.h>
+
+// --- MOCK KERNEL ---
+
+void* mock_kernel_server(void* arg) {
+    int fd_servidor_dispatch = iniciar_servidor("127.0.0.1", puerto_escucha_dispatch);
+    int fd_servidor_interrupt = iniciar_servidor("127.0.0.1", puerto_escucha_interrupt);
+
+    if (fd_servidor_dispatch == -1 || fd_servidor_interrupt == -1) {
+        log_error(logger_cpu, "[Mock Kernel] No se pudieron iniciar los servidores. Abortando prueba.");
+        return NULL;
+    }
+    
+    log_info(logger_cpu, "[Mock Kernel] Esperando conexión de CPU en puerto DISPATCH...");
+    int fd_cpu_dispatch = esperar_cliente(fd_servidor_dispatch);
+    
+    log_info(logger_cpu, "[Mock Kernel] Esperando conexión de CPU en puerto INTERRUPT...");
+    int fd_cpu_interrupt = esperar_cliente(fd_servidor_interrupt);
+    
+    log_info(logger_cpu, "[Mock Kernel] CPU conectada en ambos puertos.");
+
+    // --- PRUEBA 1: Enviar un PCB y esperar una syscall ---
+    log_info(logger_cpu, "[Mock Kernel] Enviando PCB de prueba (PID=99, PC=0) a la CPU...");
+    PID_PC pcb_prueba = { .pid = 99, .pc = 0 };
+    
+    // Suponiendo que tienes una función para serializar y enviar esto...
+    // Si no, debes crearla. Aquí simulo el envío.
+    t_paquete* paquete_pcb = malloc(sizeof(t_paquete));
+    paquete_pcb->codigo_operacion = PROCESSO;
+    paquete_pcb->buffer = malloc(sizeof(t_buffer));
+    paquete_pcb->buffer->size = sizeof(int) * 2;
+    paquete_pcb->buffer->stream = malloc(paquete_pcb->buffer->size);
+    memcpy(paquete_pcb->buffer->stream, &pcb_prueba, paquete_pcb->buffer->size);
+    enviar_paquete(paquete_pcb, fd_cpu_dispatch); // Necesitarás una función genérica enviar_paquete
+
+    eliminar_paquete(paquete_pcb);
+
+    // Esperar la syscall de vuelta
+    log_info(logger_cpu, "[Mock Kernel] Esperando SYSCALL de la CPU...");
+    t_paquete* paquete_recibido = recibir_paquete(fd_cpu_dispatch); // Necesitarás una función genérica recibir_paquete
+    
+    if (paquete_recibido && paquete_recibido->codigo_operacion == SYSCALL) {
+        log_info(logger_cpu, "[Mock Kernel] ¡ÉXITO! Se recibió una SYSCALL de la CPU.");
+        // Podrías deserializar y verificar que es "IO DISCO 500"
+    } else {
+        log_error(logger_cpu, "[Mock Kernel] ERROR: Se esperaba una SYSCALL pero se recibió otro paquete o nada.");
+    }
+    
+    if (paquete_recibido) eliminar_paquete(paquete_recibido);
+
+    liberar_conexion(fd_cpu_dispatch);
+    liberar_conexion(fd_cpu_interrupt);
+    log_info(logger_cpu, "[Mock Kernel] Prueba finalizada.");
+    return NULL;
+}
+
+// --- MOCK MEMORIA ---
+
+// Este es el "script" que la memoria mock devolverá
+const char* script_proceso_99[] = {
+    "WRITE 0 PRUEVA_DE_MEMORIA",    // PC=0
+    "WRITE 32 TODOS",               // PC=1
+    "WRITE 64 QUEREMOS",
+    "WRITE 96 LA_SWITCH_2",
+    "WRITE 128 CON_EL_JUEGO",
+    "WRITE 160 MARIO_KART",
+    "WRITE 192 Y_EL_JUEGO",
+    "WRITE 224 POKEMON_LEGENDS",
+    "NOOP",
+    "NOOP",
+    "READ 128 12",
+    "WRITE 4 B",
+    "NOOP",
+    "WRITE 35 A",
+    "WRITE 32 TOD@S",
+    "READ 224 7",
+    "READ 106 1",
+    "NOOP",
+    "NOOP",
+    "READ 96 11",
+    "READ 224 15",
+    "READ 0 17",
+    "NOOP",
+    "IO DISCO 999999",
+    "NOOP",
+    "EXIT" // PC=27 (Esta instrucción es una SYSCALL)
+};
+const int SCRIPT_LEN = sizeof(script_proceso_99) / sizeof(char*);
+
+void* mock_memoria_server(void* arg) {
+    int fd_servidor_memoria = iniciar_servidor("127.0.0.1", puerto_memoria);
+    if (fd_servidor_memoria == -1) {
+        log_error(logger_cpu, "[Mock Memoria] No se pudo iniciar el servidor. Abortando prueba.");
+        return NULL;
+    }
+
+    log_info(logger_cpu, "[Mock Memoria] Esperando conexión de CPU...");
+    int fd_cpu_memoria = esperar_cliente(fd_servidor_memoria);
+    log_info(logger_cpu, "[Mock Memoria] CPU conectada. Esperando peticiones...");
+    
+    // Simular el handshake inicial y el envío de config de memoria
+    // Aquí puedes enviar tam_pags, etc.
+    // Esto es crucial para que tu CPU se inicialice correctamente.
+    t_paquete* paquete_config = malloc(sizeof(t_paquete));
+    paquete_config->codigo_operacion = TAM_PAGS;
+    paquete_config->buffer = malloc(sizeof(t_buffer));
+    paquete_config->buffer->size = sizeof(int) * 3;
+    paquete_config->buffer->stream = malloc(paquete_config->buffer->size);
+    int temp_tam_pags = 64;
+    int temp_entradas_tabla = 4;
+    int temp_niveles = 2;
+    memcpy(paquete_config->buffer->stream, &temp_tam_pags, sizeof(int));
+    memcpy(paquete_config->buffer->stream + sizeof(int), &temp_entradas_tabla, sizeof(int));
+    memcpy(paquete_config->buffer->stream + sizeof(int) * 2, &temp_niveles, sizeof(int));
+    enviar_paquete(paquete_config, fd_cpu_memoria);
+    eliminar_paquete(paquete_config);
+
+
+    while(1) {
+        t_paquete* paquete_recibido = recibir_paquete(fd_cpu_memoria);
+        if (!paquete_recibido) {
+            log_info(logger_cpu, "[Mock Memoria] CPU se desconectó.");
+            break; // Conexión cerrada
+        }
+
+        switch(paquete_recibido->codigo_operacion) {
+            case P_INSTRUCCION: {
+                PID_PC pcb;
+                memcpy(&pcb, paquete_recibido->buffer->stream, sizeof(PID_PC));
+                log_info(logger_cpu, "[Mock Memoria] Petición de instrucción para PID %d, PC %d.", pcb.pid, pcb.pc);
+                
+                if (pcb.pc < SCRIPT_LEN) {
+                    const char* instruccion = script_proceso_99[pcb.pc];
+                    enviar_paquete_con_string(fd_cpu_memoria, P_INSTRUCCION, instruccion);
+                    log_info(logger_cpu, "[Mock Memoria] Enviada instrucción: %s", instruccion);
+                } else {
+                    log_error(logger_cpu, "[Mock Memoria] PC fuera de rango del script de prueba!");
+                }
+                break;
+            }
+            case MARCO: {
+                log_info(logger_cpu, "[Mock Memoria] Petición de traducción de marco.");
+                const char* marco_falso = "5";
+                enviar_paquete_con_string(fd_cpu_memoria, MARCO, marco_falso);
+                log_info(logger_cpu, "[Mock Memoria] Enviado marco de prueba: %s", marco_falso);
+                break;
+            }
+            case PAG_COMPLETA: {
+                log_info(logger_cpu, "[Mock Memoria] Petición de página completa.");
+                char pagina_falsa[64]; // Usar tam_pags real
+                memset(pagina_falsa, 'X', 64);
+                enviar_paquete_con_bytes(fd_cpu_memoria, PAG_COMPLETA, pagina_falsa, 64);
+                log_info(logger_cpu, "[Mock Memoria] Enviada página de prueba (llena de 'X').");
+                break;
+            }
+            // Añade más casos según necesites (W_MEM, R_MEM, etc.)
+            default:
+                log_warning(logger_cpu, "[Mock Memoria] Recibido opcode desconocido: %d", paquete_recibido->codigo_operacion);
+        }
+        eliminar_paquete(paquete_recibido);
+    }
+    liberar_conexion(fd_cpu_memoria);
+    return NULL;
+}
+
+
+// --- MAIN DE PRUEBA ---
+
+int main(int argc, char* argv[]) {
+    // Es MUY importante que tu lógica de CPU no use el `argv[1]`
+    // en la prueba, ya que no se lo pasaremos. O se lo pasas hardcodeado.
+    identificador = "CPU_TEST"; 
+
+    // Usar una función que lea "tests/cpu_test.config" o hardcodear los valores
+    iniciar_parametros_globales(); // Asegúrate que esta función lea el .config correcto
+    
+    // Crear estructuras de caché y tlb
+    crear_estructuras_tlb_cache();
+    
+    // Lanzar mocks
+    pthread_t hilo_mock_kernel, hilo_mock_memoria;
+    pthread_create(&hilo_mock_kernel, NULL, mock_kernel_server, NULL);
+    pthread_create(&hilo_mock_memoria, NULL, mock_memoria_server, NULL);
+    
+    sleep(1); // Pequeña pausa para que los servidores levanten
+
+    // Iniciar la lógica de la CPU a probar
+    log_info(logger_cpu, "[Test Main] Conectando CPU a los Mocks...");
+    iniciar_conexion_modulos();
+
+    log_info(logger_cpu, "[Test Main] Iniciando Ciclo de Ejecución de la CPU...");
+    cicloDeEjecucion();
+
+    log_info(logger_cpu, "[Test Main] La prueba ha finalizado. Esperando a que los hilos terminen.");
+    
+    // Detener los hilos de los servidores mock
+    pthread_cancel(hilo_mock_kernel);
+    pthread_cancel(hilo_mock_memoria);
+    
+    pthread_join(hilo_mock_kernel, NULL);
+    pthread_join(hilo_mock_memoria, NULL);
+
+    terminar_programa();
+    return 0;
+}
+
+// NOTA: Necesitarás crear funciones helper como `enviar_paquete_con_string`
+// o `recibir_paquete` si no las tienes en tus utils. Son envoltorios
+// sobre tu lógica de serialización para hacer el código de prueba más limpio.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+/*
+
 int main(int argc, char* argv[]){
     //identificador = argv[1];
     identificador = "1";
@@ -13,6 +244,8 @@ int main(int argc, char* argv[]){
     terminar_programa();
     return EXIT_SUCCESS;
 }
+
+*/
 
 /* PARAMETROS */
 void iniciar_parametros_globales(char* identificador)
@@ -53,8 +286,8 @@ void iniciar_parametros_globales(char* identificador)
     char* nombre_cpu_dup = string_duplicate(nombre_cpu);
     string_append(&nombre_cpu, "_logs.log");
 
-    logger_cpu = log_create(nombre_cpu, nombre_cpu_dup, 1, log_level);
-    logger_obligatorio_cpu = log_create(archivo_logger_obligatorio, nombre_cpu, 1, log_level);
+    logger_cpu = log_create(nombre_cpu, nombre_cpu_dup, 1, LOG_LEVEL_INFO);
+    logger_obligatorio_cpu = log_create(archivo_logger_obligatorio, nombre_cpu, 1, LOG_LEVEL_INFO);
 
     free(archivo_logger_obligatorio);
     free(nombre_cpu);
@@ -520,7 +753,7 @@ void enviarPaqueteMemoria(int fd_conexion, int instruccion, void* valoresAEnviar
     case MARCO: // ACA ENVIO EL PID (INT) Y LA DIRECCION LOGICA (CHAR*)
         int* pid_p2 = (int*)valoresAEnviar;
         char* direccion_logica = (char*)masValores;
-        int direccion_logica_length = strlen(direccion_fisica);
+        int direccion_logica_length = strlen(direccion_logica);
         buffer->size = 2 * sizeof(uint32_t) + direccion_logica_length;
         buffer->stream = malloc(buffer->size);
         memcpy(buffer->stream + desplazamiento, pid_p2, sizeof(uint32_t));
@@ -680,9 +913,10 @@ void* recibirPaqueteKernel(int unSocket)
         free(proceso);
         break;
     case INTERRUPCION:
-        int pid;
-        memcpy(&pid, streamAux, sizeof(int));
-        valores = &pid;
+        int* pid = malloc(sizeof(int));
+        memcpy(pid, streamAux, sizeof(int));
+        valores = pid;
+        free(pid);
         break;  
     default:
         perror("OPCODE INVALIDO");
@@ -875,45 +1109,4 @@ static int find_pagina_in_cache(int pagina)
 char* armar_df_string(int marco, int despl) {
     // Devuelve un string como "123/45". ¡Recuerda liberarlo después de usarlo!
     return string_from_format("%d/%d", marco, despl);
-}
-
-void enviar_instruccion(int cliente_CPU, t_paquete_CPU* paquete, t_log* logger_memoria){
-    int pid, tid, pc;
-    deserializar_buffer(cliente_CPU, paquete, &pid, &tid, &pc);
-
-    // Obtener pseudocódigo por PID 
-    char* clave_pid = string_itoa(pid);
-
-    pthread_mutex_lock(&pseudocodigo_mtx);
-    t_list* instrucciones = dictionary_get(pseudocodigo, clave_pid);
-    pthread_mutex_unlock(&pseudocodigo_mtx);
-
-    if (!instrucciones) {
-        log_error(logger_memoria, "No se encontró pseudocódigo para PID %d", pid);
-        free(clave_pid);
-        return;
-    }
-
-    char* instruccion = list_get(instrucciones, pc);
-    if (!instruccion) {
-        log_error(logger_memoria, "No se encontró la instrucción en PC %d para PID %d", pc, pid);
-        free(clave_pid);
-        return;
-    }
-
-    // LOG obligatorio
-    log_info(logger_memoria, "## Obtener instrucción - (PID:TID) - (%d:%d) - Instrucción: %s", pid, tid, instruccion);
-
-    // Incrementar métrica
-    pthread_mutex_lock(&metricas_mtx);
-    t_metricas_proceso* metricas = dictionary_get(metricas_por_pid, clave_pid);
-    if (metricas) {
-        metricas->instrucciones_solicitadas++;
-    }
-    pthread_mutex_unlock(&metricas_mtx);
-
-    // Enviar la instrucción
-    enviar_paquete_instruccion(cliente_CPU, instruccion, logger_memoria, config_data_memoria.RETARDO_MEMORIA);
-
-    free(clave_pid);
 }
