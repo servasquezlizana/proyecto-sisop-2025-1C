@@ -68,7 +68,6 @@ typedef struct {
 } t_paquete_kernel;
 
 typedef enum{
-    ACTUALIZAR_PC, //Por el momento se desestima.
     P_INSTRUCCION,
     R_MEM,
     W_MEM,

@@ -112,16 +112,31 @@ t_paquete_CPU* recibir_paquete_cpu(int cliente_CPU){
 }
 
 
-void almacenar_pseudocodigo(int pid, char* codigo_operacion) {
+void almacenar_pseudocodigo(int pid, char* nombre_archivo) {
     t_list* lista_instrucciones = list_create();
-   
-    char* token = strtok(codigo_operacion, "\n");
-    while (token != NULL) {
-        list_add(lista_instrucciones, strdup(token));
-        token = strtok(NULL, "\n");
+
+    // Armo el path completo
+    char* path = string_new();
+    string_append(&path, config_data_memoria.PATH_INSTRUCCIONES);
+    string_append(&path, nombre_archivo);
+
+    FILE* archivo = fopen(path, "r");
+    if (!archivo) {
+        log_error(logger_memoria, "No se pudo abrir el archivo de pseudocódigo: %s", path);
+        list_destroy(lista_instrucciones);
+        free(path);
+        return;
     }
 
+    char linea[256];
+    while (fgets(linea, sizeof(linea), archivo) != NULL) {
+        linea[strcspn(linea, "\n")] = '\0'; // Saco el '\n'
+        list_add(lista_instrucciones, strdup(linea));
+    }
+
+    fclose(archivo);
     dictionary_put(pseudocodigo, string_itoa(pid), lista_instrucciones);
+    free(path);
 }
 
 
