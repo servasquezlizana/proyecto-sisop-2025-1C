@@ -100,7 +100,7 @@ int puntero_clock = 0;
 int cache_entradas_ocupadas = 0;
 
 /* PARAMETROS */
-void iniciar_parametros_globales();
+void iniciar_parametros_globales(char* identificador);
 
 /* COMUNICACIONES */
 void iniciar_conexion_modulos();

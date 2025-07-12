@@ -2,8 +2,9 @@
 #include <utils/utils.h>
 
 int main(int argc, char* argv[]){
-    identificador = argv[1];
-    iniciar_parametros_globales();
+    //identificador = argv[1];
+    identificador = "1";
+    iniciar_parametros_globales(identificador);
     iniciar_conexion_modulos();
     crear_estructuras_tlb_cache();
     pthread_t hilo_cicloDeEjecucion;
@@ -14,9 +15,16 @@ int main(int argc, char* argv[]){
 }
 
 /* PARAMETROS */
-void iniciar_parametros_globales()
+void iniciar_parametros_globales(char* identificador)
 {
-    config_cpu = config_create("./cpu.config");
+    char* archivo_config_cpu = string_new();
+
+    string_append(&archivo_config_cpu, "./cpu");
+    string_append(&archivo_config_cpu, identificador);
+    string_append(&archivo_config_cpu, ".config");
+
+    config_cpu = config_create(archivo_config_cpu);
+
     ip_memoria = config_get_string_value(config_cpu,"IP_MEMORIA");
     puerto_memoria = config_get_string_value(config_cpu,"PUERTO_MEMORIA");
     ip_kernel = config_get_string_value(config_cpu,"IP_KERNEL");
@@ -34,26 +42,24 @@ void iniciar_parametros_globales()
     cache_habilitada = entradas_cache;
 
     char* archivo_logger_obligatorio = string_new();
-    char* nombre_cpu = string_new();
-    string_append(&archivo_logger_obligatorio, "cpu_");
+    string_append(&archivo_logger_obligatorio, "cpu");
     string_append(&archivo_logger_obligatorio, identificador);
-    //string_append(&archivo_logger_obligatorio, "cpu1");
     string_append(&archivo_logger_obligatorio, "_log_obligatorio.log");
-    //string_append(&nombre_cpu, "cpu_");
-    string_append(&nombre_cpu, identificador);
-    string_append(&nombre_cpu, "cpu1");
 
-    
-    logger_obligatorio_cpu = log_create(archivo_logger_obligatorio, nombre_cpu, 1, LOG_LEVEL_INFO);
-    
+    char* nombre_cpu = string_new();
+    string_append(&nombre_cpu, "cpu");
+    string_append(&nombre_cpu, identificador);
+
     char* nombre_cpu_dup = string_duplicate(nombre_cpu);
     string_append(&nombre_cpu, "_logs.log");
-   
+
     logger_cpu = log_create(nombre_cpu, nombre_cpu_dup, 1, LOG_LEVEL_INFO);
+    logger_obligatorio_cpu = log_create(archivo_logger_obligatorio, nombre_cpu, 1, LOG_LEVEL_INFO);
 
     free(archivo_logger_obligatorio);
     free(nombre_cpu);
     free(nombre_cpu_dup);
+    free(archivo_config_cpu);
 }
 
 /* COMUNICACIONES */
@@ -869,4 +875,45 @@ static int find_pagina_in_cache(int pagina)
 char* armar_df_string(int marco, int despl) {
     // Devuelve un string como "123/45". ¡Recuerda liberarlo después de usarlo!
     return string_from_format("%d/%d", marco, despl);
+}
+
+void enviar_instruccion(int cliente_CPU, t_paquete_CPU* paquete, t_log* logger_memoria){
+    int pid, tid, pc;
+    deserializar_buffer(cliente_CPU, paquete, &pid, &tid, &pc);
+
+    // Obtener pseudocódigo por PID 
+    char* clave_pid = string_itoa(pid);
+
+    pthread_mutex_lock(&pseudocodigo_mtx);
+    t_list* instrucciones = dictionary_get(pseudocodigo, clave_pid);
+    pthread_mutex_unlock(&pseudocodigo_mtx);
+
+    if (!instrucciones) {
+        log_error(logger_memoria, "No se encontró pseudocódigo para PID %d", pid);
+        free(clave_pid);
+        return;
+    }
+
+    char* instruccion = list_get(instrucciones, pc);
+    if (!instruccion) {
+        log_error(logger_memoria, "No se encontró la instrucción en PC %d para PID %d", pc, pid);
+        free(clave_pid);
+        return;
+    }
+
+    // LOG obligatorio
+    log_info(logger_memoria, "## Obtener instrucción - (PID:TID) - (%d:%d) - Instrucción: %s", pid, tid, instruccion);
+
+    // Incrementar métrica
+    pthread_mutex_lock(&metricas_mtx);
+    t_metricas_proceso* metricas = dictionary_get(metricas_por_pid, clave_pid);
+    if (metricas) {
+        metricas->instrucciones_solicitadas++;
+    }
+    pthread_mutex_unlock(&metricas_mtx);
+
+    // Enviar la instrucción
+    enviar_paquete_instruccion(cliente_CPU, instruccion, logger_memoria, config_data_memoria.RETARDO_MEMORIA);
+
+    free(clave_pid);
 }
