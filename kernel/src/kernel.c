@@ -47,7 +47,7 @@ int main() {
     }
 
     // Handshake: soy Kernel (1)
-    enviarHandshake(CREACION_PROCESO, 1, conexion_memoria);
+    enviarHandshake(3, 1, conexion_memoria);
     log_info(logger_kernel, "Conectado exitosamente a Memoria por socket %d", conexion_memoria);
 
     // Servidores para CPU DISPATCH e INTERRUPT
