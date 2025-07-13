@@ -55,6 +55,7 @@ char* recibir_mensaje(int socket_cliente, t_log * unLogger);
 
 /* HANDSHAKE SERVIDOR */
 void recibirHandshake(int respuestaEsperada, int handshake, int fd_conexion);
+t_paquete* recibir_paquete(int unSocket, t_log * unLogger);
 
 /* HANDSHAKE CLIENTE */
 void enviarHandshake(int respuestaEsperada, int handshake, int fd_conexion);

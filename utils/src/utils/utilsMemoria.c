@@ -30,7 +30,7 @@ config_memoria inicializarConfiguracionMemoria(){
     config_data_memoria.PATH_INSTRUCCIONES = strdup(config_get_string_value(memoria_config, "PATH_INSTRUCCIONES"));
     
     config_destroy(memoria_config);
-
+    
     return config_data_memoria;
 };
 
@@ -946,7 +946,7 @@ void recibir_actualizar_memoria(int socket, t_paquete_CPU* paquete) {
     char* ok = strdup("OK");
     enviar_paquete_instruccion(socket, ok, logger_memoria, config_data_memoria.RETARDO_MEMORIA);
 
-limpiar:
+    limpiar:
     free(marco_str);
     free(contenido);
     free(ok);
