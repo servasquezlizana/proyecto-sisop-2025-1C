@@ -77,6 +77,9 @@ void* gestionar_hilo_cpu(void* arg){
             case P_INSTRUCCION:
                 enviar_instruccion(cliente_CPU, paquete, logger_memoria);
                 break;
+            case TAM_PAGS:
+                enviar_configuracion_a_cpu(cliente_CPU);
+            break;
             case R_MEM:
                 recibir_lectura_memoria(cliente_CPU, paquete);
                 break;
@@ -85,6 +88,8 @@ void* gestionar_hilo_cpu(void* arg){
                 break;
             case PAG_COMPLETA:
                 recibir_pagina_completa(cliente_CPU, paquete);
+                break;
+            case PAGINA:
                 break;
             case MARCO:
                 recibir_marco(cliente_CPU, paquete);
