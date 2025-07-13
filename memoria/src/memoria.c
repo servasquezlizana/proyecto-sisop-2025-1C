@@ -90,6 +90,7 @@ void* gestionar_hilo_cpu(void* arg){
                 recibir_pagina_completa(cliente_CPU, paquete);
                 break;
             case PAGINA:
+                recibir_pagina(cliente_CPU, paquete);
                 break;
             case MARCO:
                 recibir_marco(cliente_CPU, paquete);

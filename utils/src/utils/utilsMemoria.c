@@ -1034,3 +1034,38 @@ void dump_memoria() {
     log_info(logger_memoria, "Marcos libres: %d", libres);
     log_info(logger_memoria, "=============================");
 }
+
+void recibir_pagina(int socket, t_paquete_CPU* paquete) {
+    int pid, marco;
+
+    // Recibir el paquete con el PID y el número de marco
+    recv(socket, &(paquete->buffer->size), sizeof(int), MSG_WAITALL);
+    paquete->buffer->stream = malloc(paquete->buffer->size);
+    recv(socket, paquete->buffer->stream, paquete->buffer->size, MSG_WAITALL);
+
+    int desp = 0;
+    memcpy(&pid, paquete->buffer->stream + desp, sizeof(int));
+    desp += sizeof(int);
+    memcpy(&marco, paquete->buffer->stream + desp, sizeof(int));
+
+    // Calcular la dirección física base del marco
+    int direccion_fisica = marco * config_data_memoria.TAM_PAGINA;
+
+    // Validación de rango
+    if (direccion_fisica + config_data_memoria.TAM_PAGINA > config_data_memoria.TAM_MEMORIA) {
+        log_error(logger_memoria, "PID %d intento leer página fuera de rango. Marco: %d", pid, marco);
+        return;
+    }
+
+    // Leer contenido de la página
+    char* contenido = malloc(config_data_memoria.TAM_PAGINA + 1);
+    memcpy(contenido, memoria_principal + direccion_fisica, config_data_memoria.TAM_PAGINA);
+    contenido[config_data_memoria.TAM_PAGINA] = '\0';
+
+    log_info(logger_memoria, "## Enviar Página - PID: %d - Marco: %d - Contenido: %s", pid, marco, contenido);
+
+    enviar_paquete_instruccion(socket, contenido, PAGINA, logger_memoria, config_data_memoria.RETARDO_MEMORIA);
+
+    free(contenido);
+    free(paquete->buffer->stream);
+}

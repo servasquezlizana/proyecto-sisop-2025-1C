@@ -140,6 +140,7 @@ void marcar_modificado_en_tabla(t_nivel_tabla*, int);
 void recibir_escritura_memoria(int, t_paquete_CPU*);
 void recibir_pagina_completa(int, t_paquete_CPU*);
 void recibir_marco(int, t_paquete_CPU*);
+void recibir_pagina(int, t_paquete_CPU*);
 void recibir_actualizar_memoria(int, t_paquete_CPU*);
 void dump_memoria();
 void procesar_desuspension_proceso(t_paquete_kernel*, int);
