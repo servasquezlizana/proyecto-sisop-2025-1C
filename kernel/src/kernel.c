@@ -43,7 +43,7 @@ int conexion_memoria = -1;       // Socket para Memoria
 
 int main(int argc, char *argv[]) {
     if (argc < 3) {
-        fprintf("Cantidad de Argumentos Ingresados Invalida");
+        printf("Cantidad de Argumentos Ingresados Invalida");
         exit(EXIT_FAILURE);
     }
 
