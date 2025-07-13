@@ -1,24 +1,29 @@
+
 #include <stdio.h>
 #include <utils/utilsKernel.h>
 
-// Globales
+// Variables Globales
 
+// Logger y configuración
 t_log* logger_kernel;
 t_config* config;
 
 // Colas de planificación
-t_list* cola_new;
-t_list* cola_ready;
-t_list* cola_exec;
-t_list* cola_blocked;
-t_list* cola_suspended_ready;
-t_list* cola_suspended_blocked;
-t_list* cola_exit;
 
-// Semáforos y mutex
-sem_t sem_procesos_en_new_o_suspended_ready;
-sem_t sem_procesos_en_ready;
-sem_t sem_procesos_en_blocked;
+t_list* cola_new;                // Procesos recién creados
+t_list* cola_ready;              // Listos para ejecutar
+t_list* cola_exec;               // Ejecutando
+t_list* cola_blocked;            // Bloqueados esperando I/O
+t_list* cola_suspended_ready;    // Listos pero suspendidos
+t_list* cola_suspended_blocked;  // Bloqueados y suspendidos
+t_list* cola_exit;               // Finalizados
+
+// Semáforos y Mutex
+
+sem_t sem_procesos_en_new_o_suspended_ready; // Señaliza procesos en NEW o SUSPENDED_READY
+sem_t sem_procesos_en_ready;                 // Señaliza procesos en READY
+sem_t sem_procesos_en_blocked;               // Señaliza procesos en BLOCKED
+
 pthread_mutex_t mutex_cola_new = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutex_cola_ready = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutex_cola_suspended_ready = PTHREAD_MUTEX_INITIALIZER;
@@ -27,30 +32,43 @@ pthread_mutex_t mutex_cola_blocked = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutex_cola_suspended_blocked = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutex_cola_exit = PTHREAD_MUTEX_INITIALIZER;
 
-int cliente_cpu_dispatch = -1;
-int cliente_cpu_interrupt = -1;
-int cliente_io_global = -1;
-int conexion_memoria = -1;
+// Conexiones a módulos externos
 
+int cliente_cpu_dispatch = -1;   // Socket para CPU Dispatch
+int cliente_cpu_interrupt = -1;  // Socket para CPU Interrupt
+int cliente_io_global = -1;      // Socket para IO
+int conexion_memoria = -1;       // Socket para Memoria
 
-int main() {
+// Función principal del Kernel
+
+int main(int argc, char *argv[]) {
+    if (argc < 3) {
+        fprintf("Cantidad de Argumentos Ingresados Invalida");
+        exit(EXIT_FAILURE);
+    }
+
+    char *archivo_pseudocodigo = argv[1];
+    int tamanio_proceso = atoi(argv[2]);
+
+    // 1. Cargar configuración global del Kernel
     cargar_config_kernel(); // Inicializa config_kernel_global
 
+    // 2. Inicializar logger
     t_log_level log_level = log_level_from_string(config_kernel_global.LOG_LEVEL);
     logger_kernel = log_create("kernel.log", "KERNEL", 1, log_level);
 
-    // Conexión cliente a Memoria
+    // 3. Conexión cliente a Memoria
     conexion_memoria = crear_conexion(config_kernel_global.IP_MEMORIA, config_kernel_global.PUERTO_MEMORIA, logger_kernel, NULL);
     if (conexion_memoria == -1) {
         log_error(logger_kernel, "Error al conectar con Memoria");
         return 1;
     }
 
-    // Handshake: soy Kernel (1)
+    // 4. Handshake con Memoria
     enviarHandshake(CREACION_PROCESO, 1, conexion_memoria);
     log_info(logger_kernel, "Conectado exitosamente a Memoria por socket %d", conexion_memoria);
 
-    // Servidores para CPU DISPATCH e INTERRUPT
+    // 5. Inicializar servidores para CPU (Dispatch, Interrupt) e IO
     int server_dispatch = iniciar_servidor(NULL, config_kernel_global.PUERTO_KERNEL_DISPATCH, logger_kernel, "DISPATCH");
     int server_interrupt = iniciar_servidor(NULL, config_kernel_global.PUERTO_KERNEL_INTERRUPT, logger_kernel, "INTERRUPT");
     int server_io = iniciar_servidor(NULL, config_kernel_global.PUERTO_IO, logger_kernel, "IO");
@@ -60,25 +78,31 @@ int main() {
         config_kernel_global.PUERTO_KERNEL_INTERRUPT,
         config_kernel_global.PUERTO_IO);
 
+    // 6. Crear hilos para atender conexiones de CPU y IO
     pthread_t hilo_dispatch, hilo_interrupt, hilo_io;
     pthread_create(&hilo_dispatch, NULL, atender_dispatch, (void*)&server_dispatch);
     pthread_create(&hilo_interrupt, NULL, atender_interrupt, (void*)&server_interrupt);
     pthread_create(&hilo_io, NULL, atender_io, (void*)&server_io);
 
+    // 7. Inicializar colas y mutex de planificación
     inicializar_colas_planificacion();
     inicializar_colas_mutex_planificacion();
 
+    // 8. Inicializar semáforos
     sem_init(&sem_procesos_en_new_o_suspended_ready, 0, 0);
     sem_init(&sem_procesos_en_ready, 0, 0);
     sem_init(&sem_procesos_en_blocked, 0, 0);
 
-    // Crear hilos de planificadores
+    // 9. Crear hilos de planificadores (largo, corto y mediano plazo)
     pthread_t hilo_largo_plazo, hilo_corto_plazo, hilo_mediano_plazo;
     pthread_create(&hilo_largo_plazo, NULL, planificador_largo_plazo, (void*)&config_kernel_global);
     pthread_create(&hilo_corto_plazo, NULL, planificador_corto_plazo, NULL);
     pthread_create(&hilo_mediano_plazo, NULL, planificador_mediano_plazo, NULL);
 
-    // El kernel queda corriendo, esperando conexiones y solicitudes reales
+    // Crear el proceso inicial usando los argumentos
+    crear_nuevo_proceso(argv[1], atoi(argv[2]));
+
+    // 10. Esperar finalización de todos los hilos (el kernel queda corriendo)
     pthread_join(hilo_dispatch, NULL);
     pthread_join(hilo_interrupt, NULL);
     pthread_join(hilo_io, NULL);
@@ -86,6 +110,7 @@ int main() {
     pthread_join(hilo_corto_plazo, NULL);
     pthread_join(hilo_mediano_plazo, NULL);
 
+    // 11. Liberar recursos y finalizar
     destruir_colas_planificacion();
     destruir_colas_mutex_planificacion();
     destruir_semaforos();
