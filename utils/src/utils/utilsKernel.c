@@ -401,8 +401,14 @@ void* planificador_mediano_plazo(void* arg) {
 void* atender_dispatch(void* ptr_socket) {
     int server_dispatch = *(int*)ptr_socket;
     cliente_cpu_dispatch = esperar_cliente(server_dispatch, logger_kernel);
-    recibirHandshake(PROCESSO, 1, cliente_cpu_dispatch);
-    log_info(logger_kernel, "Conexión recibida en DISPATCH de CPU: socket %d", cliente_cpu_dispatch);
+
+    // Handshake: espera 2, responde 1 (CPU envía 2, Kernel responde 1)
+    enviarHandshake(2, 1, cliente_cpu_dispatch);
+    log_info(logger_kernel, "Handshake exitoso con CPU DISPATCH (socket %d)", cliente_cpu_dispatch);
+
+    //recibirHandshake(PROCESSO, 1, cliente_cpu_dispatch);
+    //log_info(logger_kernel, "Conexión recibida en DISPATCH de CPU: socket %d", cliente_cpu_dispatch);
+    
     while (1) {
         t_operaciones_cpu_kernel cod_op;
         int bytes = recv(cliente_cpu_dispatch, &cod_op, sizeof(t_operaciones_cpu_kernel), MSG_WAITALL);
@@ -478,8 +484,13 @@ void* atender_dispatch(void* ptr_socket) {
 void* atender_interrupt(void* ptr_socket) {
     int server_interrupt = *(int*)ptr_socket;
     cliente_cpu_interrupt = esperar_cliente(server_interrupt, logger_kernel);
-    recibirHandshake(INTERRUPCION, 1, cliente_cpu_interrupt);
-    log_info(logger_kernel, "Conexión recibida en INTERRUPT de CPU: socket %d", cliente_cpu_interrupt);
+
+    // Handshake: espera 5, responde 1 (CPU envía 5, Kernel responde 1)
+    enviarHandshake(5, 1, cliente_cpu_interrupt);
+    log_info(logger_kernel, "Handshake exitoso con CPU INTERRUPT (socket %d)", cliente_cpu_interrupt);
+
+    //recibirHandshake(INTERRUPCION, 1, cliente_cpu_interrupt);
+    //log_info(logger_kernel, "Conexión recibida en INTERRUPT de CPU: socket %d", cliente_cpu_interrupt);
     while (1) {
         t_operaciones_cpu_kernel cod_op;
         int bytes = recv(cliente_cpu_interrupt, &cod_op, sizeof(t_operaciones_cpu_kernel), MSG_WAITALL);
@@ -502,6 +513,8 @@ void* atender_io(void* ptr_socket) {
     cliente_io_global = esperar_cliente(server_io, logger_kernel);
     recibirHandshake(IO_SOLICITUD, 1, cliente_io_global);
     log_info(logger_kernel, "Conexión recibida de IO: socket %d", cliente_io_global);
+
+
     while (1) {
         t_operaciones_kernel_io cod_op;
         int bytes = recv(cliente_io_global, &cod_op, sizeof(t_operaciones_kernel_io), MSG_WAITALL);
@@ -689,6 +702,8 @@ void verificar_desalojo_srt(pcb* recien_llegado) {
         send(cliente_cpu_interrupt, &ejecutando->pid, sizeof(int), 0);
     }
 }
+
+
 
 
 

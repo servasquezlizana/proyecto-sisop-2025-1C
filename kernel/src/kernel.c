@@ -65,7 +65,7 @@ int main(int argc, char *argv[]) {
     }
 
     // 4. Handshake con Memoria
-    enviarHandshake(CREACION_PROCESO, 1, conexion_memoria);
+    enviarHandshake(3, 1, conexion_memoria);
     log_info(logger_kernel, "Conectado exitosamente a Memoria por socket %d", conexion_memoria);
 
     // 5. Inicializar servidores para CPU (Dispatch, Interrupt) e IO

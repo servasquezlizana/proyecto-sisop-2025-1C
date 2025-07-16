@@ -54,6 +54,29 @@ typedef struct {
 } pcb;
 
 typedef enum {
+    NEW,
+    READY,
+    EXEC,
+    BLOCKED,
+    SUSPENDED_BLOCKED,
+    SUSPENDED_READY,
+    EXIT,
+    VACIO
+} estado_t;
+
+typedef struct {
+    int TID;
+    int prioridad;
+    PCB* PCBAsociado;
+    t_list* mutexActuales;
+    void* colaActual;
+    estado_t tipoCola;
+    bool eliminarse;
+    int program_counter;
+} TCB;
+
+
+typedef enum {
     PROCESSO,
     INTERRUPCION,
     SYSCALL,
@@ -152,8 +175,12 @@ bool enviar_proceso_a_memoria(int pid, int tamanio, const char* path_archivo);
 
 pcb* buscar_y_remover_de_lista_por_pid(t_list* lista, int pid);
 
+TCB* crearTCB(int prioridadHilo, PCB* procesoAsociado);
+void eliminarTCB(TCB* tcb);
 
-
+void inicializarColas();
+void encolarTCBReady(TCB* hilo);
+TCB* desencolarTCBReady();
 
 
 #endif /* UTILS_KERNEL_H_ */
