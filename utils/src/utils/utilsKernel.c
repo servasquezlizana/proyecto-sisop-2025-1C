@@ -603,7 +603,6 @@ bool dump_memoria(int pid) {
 // Crea un nuevo proceso y lo agrega a la cola NEW
 void crear_nuevo_proceso(char* archivo, int tamanio) {
     static int siguiente_pid = 0;
-
     int pid = siguiente_pid++;
 
     if (!enviar_proceso_a_memoria(pid, tamanio, archivo)) {
@@ -623,49 +622,29 @@ void crear_nuevo_proceso(char* archivo, int tamanio) {
 }
 
 
-char* leer_pseudocodigo(const char* path) {
-    FILE* archivo = fopen(path, "r");
-    if (!archivo) {
-        perror("Error abriendo archivo de pseudocódigo");
-        return NULL;
-    }
-
-    fseek(archivo, 0, SEEK_END);
-    long tamanio = ftell(archivo);
-    rewind(archivo);
-
-    char* contenido = malloc(tamanio + 1);
-    fread(contenido, 1, tamanio, archivo);
-    contenido[tamanio] = '\0'; // Null-terminado
-
-    fclose(archivo);
-    return contenido;
-}
-
 bool enviar_proceso_a_memoria(int pid, int tamanio, const char* path_archivo) {
-    char* pseudocodigo = leer_pseudocodigo(path_archivo);
-    if (!pseudocodigo) return false;
-
     int conexion = crear_conexion(config_kernel_global.IP_MEMORIA, config_kernel_global.PUERTO_MEMORIA, logger_kernel, NULL);
     if (conexion < 0) {
         log_error(logger_kernel, "No se pudo conectar a Memoria para crear proceso.");
-        free(pseudocodigo);
         return false;
     }
 
     int cod_op = CREACION_PROCESO;
-    int largo_pseudocodigo = strlen(pseudocodigo) + 1;
+    int largo_nombre = strlen(path_archivo) + 1;
 
-    send(conexion, &cod_op, sizeof(int), 0);
-    send(conexion, &pid, sizeof(int), 0);
-    send(conexion, &tamanio, sizeof(int), 0);
-    send(conexion, &largo_pseudocodigo, sizeof(int), 0);
-    send(conexion, pseudocodigo, largo_pseudocodigo, 0);
+    t_paquete* paquete = crear_paquete();
+    paquete->codigo_operacion = cod_op;
+    agregar_a_paquete(paquete, &pid, sizeof(int));
+    agregar_a_paquete(paquete, &tamanio, sizeof(int));
+    agregar_a_paquete(paquete, &largo_nombre, sizeof(int));
+    agregar_a_paquete(paquete, path_archivo, largo_nombre);
+
+    enviar_paquete(paquete, conexion, logger_kernel);
+    eliminar_paquete(paquete);
 
     int respuesta;
     recv(conexion, &respuesta, sizeof(int), 0);
     close(conexion);
-    free(pseudocodigo);
 
     if (respuesta != 1) {
         log_error(logger_kernel, "Memoria rechazó la creación del proceso PID=%d", pid);
