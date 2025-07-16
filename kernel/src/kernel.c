@@ -43,7 +43,7 @@ int conexion_memoria = -1;       // Socket para Memoria
 
 int main(int argc, char *argv[]) {
     if (argc < 3) {
-        fprintf("Cantidad de Argumentos Ingresados Invalida");
+        printf("Cantidad de Argumentos Ingresados Invalida\n");
         exit(EXIT_FAILURE);
     }
 
@@ -100,7 +100,7 @@ int main(int argc, char *argv[]) {
     pthread_create(&hilo_mediano_plazo, NULL, planificador_mediano_plazo, NULL);
 
     // Crear el proceso inicial usando los argumentos
-    crear_nuevo_proceso(argv[1], atoi(argv[2]));
+    crear_nuevo_proceso(archivo_pseudocodigo, tamanio_proceso);
 
     // 10. Esperar finalización de todos los hilos (el kernel queda corriendo)
     pthread_join(hilo_dispatch, NULL);

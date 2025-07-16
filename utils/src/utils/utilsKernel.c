@@ -638,7 +638,7 @@ bool enviar_proceso_a_memoria(int pid, int tamanio, const char* path_archivo) {
     agregar_a_paquete(paquete, &pid, sizeof(int));
     agregar_a_paquete(paquete, &tamanio, sizeof(int));
     agregar_a_paquete(paquete, &largo_nombre, sizeof(int));
-    agregar_a_paquete(paquete, path_archivo, largo_nombre);
+    agregar_a_paquete(paquete, (void*) path_archivo, largo_nombre);
 
     enviar_paquete(paquete, conexion, logger_kernel);
     eliminar_paquete(paquete);
