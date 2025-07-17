@@ -30,7 +30,7 @@ config_memoria inicializarConfiguracionMemoria(){
     config_data_memoria.PATH_INSTRUCCIONES = strdup(config_get_string_value(memoria_config, "PATH_INSTRUCCIONES"));
     
     config_destroy(memoria_config);
-
+    
     return config_data_memoria;
 };
 
@@ -105,29 +105,82 @@ t_paquete_CPU* recibir_paquete_cpu(int cliente_CPU){
     
     t_paquete_CPU* paquete = malloc(sizeof(t_paquete_CPU));
     paquete->buffer = malloc(sizeof(t_buffer));
-    log_info(logger_memoria, "ESPERANDO paquete..");
-   //log_debug(logger_memoria, cliente_kernel);
-   //log_debug(logger_memoria, &paquete->codigo_operacion);
-   //log_debug(logger_memoria, sizeof(paquete->codigo_operacion));
-   //hay un problema aca
-
     
     recv(cliente_CPU, &paquete->codigo_operacion, sizeof(paquete->codigo_operacion), MSG_WAITALL);
 
     return paquete;
 }
 
+void enviar_configuracion_a_cpu(int cliente_CPU) {
+    int tam_pagina = config_data_memoria.TAM_PAGINA;
+    int entradas_por_tabla = config_data_memoria.ENTRADAS_POR_TABLA;
+    int cantidad_niveles = config_data_memoria.CANTIDAD_NIVELES;
 
-void almacenar_pseudocodigo(int pid, char* codigo_operacion) {
+    // Armamos buffer
+    t_paquete_CPU* paquete = malloc(sizeof(t_paquete_CPU));
+    paquete->codigo_operacion = TAM_PAGS;
+    paquete->buffer = malloc(sizeof(t_buffer));
+
+    paquete->buffer->size = sizeof(int) * 3;
+    paquete->buffer->stream = malloc(paquete->buffer->size);
+
+    int offset = 0;
+    memcpy(paquete->buffer->stream + offset, &tam_pagina, sizeof(int));
+    offset += sizeof(int);
+    memcpy(paquete->buffer->stream + offset, &entradas_por_tabla, sizeof(int));
+    offset += sizeof(int);
+    memcpy(paquete->buffer->stream + offset, &cantidad_niveles, sizeof(int));
+
+    // Armar stream completo
+    int total_size = sizeof(int) + sizeof(int) + paquete->buffer->size;
+    void* stream_a_enviar = malloc(total_size);
+
+    int desplazamiento = 0;
+    memcpy(stream_a_enviar + desplazamiento, &paquete->codigo_operacion, sizeof(int));
+    desplazamiento += sizeof(int);
+    memcpy(stream_a_enviar + desplazamiento, &paquete->buffer->size, sizeof(int));
+    desplazamiento += sizeof(int);
+    memcpy(stream_a_enviar + desplazamiento, paquete->buffer->stream, paquete->buffer->size);
+
+    // Enviar
+    send(cliente_CPU, stream_a_enviar, total_size, 0);
+
+    // Liberar
+    free(paquete->buffer->stream);
+    free(paquete->buffer);
+    free(paquete);
+    free(stream_a_enviar);
+
+    log_info(logger_memoria, "Configuración enviada a CPU: TAM_PAGINA=%d, ENTRADAS_POR_TABLA=%d, CANTIDAD_NIVELES=%d",
+             tam_pagina, entradas_por_tabla, cantidad_niveles);
+}
+
+
+void almacenar_pseudocodigo(int pid, char* nombre_archivo) {
     t_list* lista_instrucciones = list_create();
-   
-    char* token = strtok(codigo_operacion, "\n");
-    while (token != NULL) {
-        list_add(lista_instrucciones, strdup(token));
-        token = strtok(NULL, "\n");
+
+    // Armo el path completo
+    char* path = string_new();
+    string_append(&path, config_data_memoria.PATH_INSTRUCCIONES);
+    string_append(&path, nombre_archivo);
+
+    FILE* archivo = fopen(path, "r");
+    if (!archivo) {
+        log_error(logger_memoria, "No se pudo abrir el archivo de pseudocódigo: %s", path);
+        list_destroy(lista_instrucciones);
+        free(path);
+        return;
     }
 
+    char linea[256];
+    while (fgets(linea, sizeof(linea), archivo) != NULL) {
+        linea[strcspn(linea, "\n")] = '\0'; // Saco el '\n'
+        list_add(lista_instrucciones, strdup(linea));
+    }
+
+    fclose(archivo);
     dictionary_put(pseudocodigo, string_itoa(pid), lista_instrucciones);
+    free(path);
 }
 
 
@@ -233,7 +286,7 @@ void enviar_instruccion(int cliente_CPU, t_paquete_CPU* paquete, t_log* logger_m
         return;
     }
 
-    char* instruccion = list_get(instrucciones, pc);;
+    char* instruccion = list_get(instrucciones, pc);
     if (!instruccion) {
         log_error(logger_memoria, "No se encontró la instrucción en PC %d para PID %d", pc, pid);
         free(clave_pid);
@@ -252,63 +305,41 @@ void enviar_instruccion(int cliente_CPU, t_paquete_CPU* paquete, t_log* logger_m
     pthread_mutex_unlock(&metricas_mtx);
 
     // Enviar la instrucción
-    enviar_paquete_instruccion(cliente_CPU, instruccion, logger_memoria, config_data_memoria.RETARDO_MEMORIA);
+    enviar_paquete_instruccion(cliente_CPU, instruccion, P_INSTRUCCION, logger_memoria, config_data_memoria.RETARDO_MEMORIA);
 
     free(clave_pid);
 }
 
-void enviar_paquete_instruccion(int cliente, char* instruccion_a_enviar, t_log* logger_memoria, int retardo_time) {
-    // Calcular longitud de la instrucción
-    int longInstruccion = strlen(instruccion_a_enviar);  // No incluye '\0'
+void enviar_paquete_instruccion(int cliente, char* contenido, t_operaciones_cpu codigo_operacion, t_log* logger, int retardo_time) {
+    int largo = strlen(contenido);
 
-    // Reservar estructura del paquete
     t_paquete_CPU* paquete = malloc(sizeof(t_paquete_CPU));
     paquete->buffer = malloc(sizeof(t_buffer));
-    paquete->codigo_operacion = P_INSTRUCCION;
+    paquete->codigo_operacion = codigo_operacion;
 
-    // Calcular el tamaño del buffer
-    // Buffer tendrá: [longInstruccion (int)][cadena de instrucción]
-    paquete->buffer->size = sizeof(int) + longInstruccion;
+    paquete->buffer->size = sizeof(int) + largo;
     paquete->buffer->stream = malloc(paquete->buffer->size);
 
-    int desplazamiento = 0;
+    memcpy(paquete->buffer->stream, &largo, sizeof(int));
+    memcpy(paquete->buffer->stream + sizeof(int), contenido, largo);
 
-    // Copiamos la longitud de la instrucción (4 bytes)
-    memcpy(paquete->buffer->stream + desplazamiento, &longInstruccion, sizeof(int));
-    desplazamiento += sizeof(int);
+    int total = sizeof(int) + sizeof(int) + paquete->buffer->size;
+    void* stream = malloc(total);
 
-    // Copiamos la cadena de la instrucción (sin '\0')
-    memcpy(paquete->buffer->stream + desplazamiento, instruccion_a_enviar, longInstruccion);
+    int desp = 0;
+    memcpy(stream + desp, &paquete->codigo_operacion, sizeof(int)); desp += sizeof(int);
+    memcpy(stream + desp, &paquete->buffer->size, sizeof(int)); desp += sizeof(int);
+    memcpy(stream + desp, paquete->buffer->stream, paquete->buffer->size);
 
-    // Total: [OP_CODE (4)] [TAM_BUFFER (4)] [longInstruccion (4)] [cadena]
-    int tamanio_total = sizeof(int) + sizeof(int) + paquete->buffer->size;
-    void* stream_a_enviar = malloc(tamanio_total);
-
-    int desplazamiento2 = 0;
-
-    // Copiar código de operación (ej. P_INSTRUCCION)
-    memcpy(stream_a_enviar + desplazamiento2, &(paquete->codigo_operacion), sizeof(int));
-    desplazamiento2 += sizeof(int);
-
-    // Copiar tamaño del buffer (4 bytes)
-    memcpy(stream_a_enviar + desplazamiento2, &(paquete->buffer->size), sizeof(int));
-    desplazamiento2 += sizeof(int);
-
-    // Copiar el buffer completo [longInstruccion][cadena]
-    memcpy(stream_a_enviar + desplazamiento2, paquete->buffer->stream, paquete->buffer->size);
-
-    // Aplicar retardo si está configurado (simula acceso a memoria)
     retardo(retardo_time);
+    send(cliente, stream, total, 0);
 
-    // Enviar paquete por socket
-    send(cliente, stream_a_enviar, tamanio_total, 0);
-
-    // Liberar toda la memoria usada
-    free(stream_a_enviar);
+    free(stream);
     free(paquete->buffer->stream);
     free(paquete->buffer);
     free(paquete);
 }
+
 
 void retardo(int retardo_time){
     usleep(retardo_time * 1000);
@@ -659,7 +690,7 @@ void recibir_lectura_memoria(int socket, t_paquete_CPU* paquete) {
              pid, direccion_fisica, tamanio, contenido);
 
     // Enviar a CPU
-    enviar_paquete_instruccion(socket, contenido, logger_memoria, config_data_memoria.RETARDO_MEMORIA);
+    enviar_paquete_instruccion(socket, contenido, R_MEM, logger_memoria, config_data_memoria.RETARDO_MEMORIA);
 
     // Métricas
     pthread_mutex_lock(&metricas_mtx);
@@ -672,8 +703,8 @@ void recibir_lectura_memoria(int socket, t_paquete_CPU* paquete) {
 
 void recibir_escritura_memoria(int socket, t_paquete_CPU* paquete) {
     int pid;
-    int direccion_fisica;
-    int tamanio;
+    char* direccion_fisica_str;
+    char* tamanio_str;
     char* contenido;
 
     // Deserialización
@@ -685,30 +716,47 @@ void recibir_escritura_memoria(int socket, t_paquete_CPU* paquete) {
     memcpy(&pid, paquete->buffer->stream + desplazamiento, sizeof(int));
     desplazamiento += sizeof(int);
 
-    memcpy(&direccion_fisica, paquete->buffer->stream + desplazamiento, sizeof(int));
-    desplazamiento += sizeof(int);
+    // Leer dirección física como string
+    uint32_t df_len;
+    memcpy(&df_len, paquete->buffer->stream + desplazamiento, sizeof(uint32_t));
+    desplazamiento += sizeof(uint32_t);
 
-    memcpy(&tamanio, paquete->buffer->stream + desplazamiento, sizeof(int));
-    desplazamiento += sizeof(int);
+    direccion_fisica_str = malloc(df_len + 1);
+    memcpy(direccion_fisica_str, paquete->buffer->stream + desplazamiento, df_len);
+    direccion_fisica_str[df_len] = '\0';
+    desplazamiento += df_len;
 
+    // Leer tamaño como string
+    uint32_t tam_len;
+    memcpy(&tam_len, paquete->buffer->stream + desplazamiento, sizeof(uint32_t));
+    desplazamiento += sizeof(uint32_t);
+
+    tamanio_str = malloc(tam_len + 1);
+    memcpy(tamanio_str, paquete->buffer->stream + desplazamiento, tam_len);
+    tamanio_str[tam_len] = '\0';
+    desplazamiento += tam_len;
+
+    int tamanio = atoi(tamanio_str);
+
+    // Leer contenido
     contenido = malloc(tamanio + 1);
     memcpy(contenido, paquete->buffer->stream + desplazamiento, tamanio);
     contenido[tamanio] = '\0';
 
+    // Parsear dirección física: "5/3"
+    int marco, desplazamiento_memoria;
+    sscanf(direccion_fisica_str, "%d/%d", &marco, &desplazamiento_memoria);
+    int direccion_fisica = marco * config_data_memoria.TAM_PAGINA + desplazamiento_memoria;
+
     // Validación de rango
     if (direccion_fisica + tamanio > config_data_memoria.TAM_MEMORIA) {
         log_error(logger_memoria, "PID %d intento de escritura fuera de rango!", pid);
-        free(contenido);
-        return;
     }
 
-    // Escribir en memoria principal
+    // Escribir en memoria
     memcpy(memoria_principal + direccion_fisica, contenido, tamanio);
 
-    // Obtener marco
-    int marco = direccion_fisica / config_data_memoria.TAM_PAGINA;
-
-    // Marcar bit de modificado en la tabla del proceso
+    // Marcar bit de modificado
     char* pid_str = string_itoa(pid);
     pthread_mutex_lock(&tabla_mxt);
     t_nivel_tabla* tabla = dictionary_get(tablas_por_proceso, pid_str);
@@ -716,22 +764,22 @@ void recibir_escritura_memoria(int socket, t_paquete_CPU* paquete) {
     pthread_mutex_unlock(&tabla_mxt);
     free(pid_str);
 
-    // Actualizar métrica de escritura
+    // Métricas
     pthread_mutex_lock(&metricas_mtx);
     t_metricas_proceso* m = dictionary_get(metricas_por_pid, string_itoa(pid));
     m->escrituras_memoria++;
     pthread_mutex_unlock(&metricas_mtx);
 
-    // Log obligatorio
-    log_info(logger_memoria, "## Escritura Memoria - PID: %d - DF: %d - Tamaño: %d - Contenido: %s",
-             pid, direccion_fisica, tamanio, contenido);
+    // Log
+    log_info(logger_memoria, "## Escritura Memoria - PID: %d - Marco: %d - Despl: %d - Tamaño: %d - Contenido: %s",
+             pid, marco, desplazamiento_memoria, tamanio, contenido);
 
-    // Enviar "OK"
-    char* ok = strdup("OK");
-    enviar_paquete_instruccion(socket, ok, logger_memoria, config_data_memoria.RETARDO_MEMORIA);
+    // Enviar OK con opcode correcto
+    enviar_paquete_instruccion(socket, "OK", W_MEM, logger_memoria, config_data_memoria.RETARDO_MEMORIA);
 
-    // Liberar recursos
-    free(ok);
+
+    free(direccion_fisica_str);
+    free(tamanio_str);
     free(contenido);
 }
 
@@ -754,8 +802,7 @@ void marcar_modificado_en_tabla(t_nivel_tabla* tabla, int marco) {
 
 void recibir_pagina_completa(int socket, t_paquete_CPU* paquete) {
     int pid;
-    char* direccion_fisica_str;
-    int direccion_fisica;
+    int marco;
 
     // Recibir buffer
     recv(socket, &(paquete->buffer->size), sizeof(int), MSG_WAITALL);
@@ -767,17 +814,10 @@ void recibir_pagina_completa(int socket, t_paquete_CPU* paquete) {
     memcpy(&pid, paquete->buffer->stream + desplazamiento, sizeof(int));
     desplazamiento += sizeof(int);
 
-    // Dirección física (como string)
-    uint32_t dir_len = 0;
-    memcpy(&dir_len, paquete->buffer->stream + desplazamiento, sizeof(uint32_t));
-    desplazamiento += sizeof(uint32_t);
+    memcpy(&marco, paquete->buffer->stream + desplazamiento, sizeof(int));
+    desplazamiento += sizeof(int);
 
-    direccion_fisica_str = malloc(dir_len + 1);
-    memcpy(direccion_fisica_str, paquete->buffer->stream + desplazamiento, dir_len);
-    direccion_fisica_str[dir_len] = '\0';
-
-    direccion_fisica = atoi(direccion_fisica_str);
-    free(direccion_fisica_str);
+    int direccion_fisica = marco * config_data_memoria.TAM_PAGINA;
 
     // Validar rango
     if (direccion_fisica + config_data_memoria.TAM_PAGINA > config_data_memoria.TAM_MEMORIA) {
@@ -785,19 +825,17 @@ void recibir_pagina_completa(int socket, t_paquete_CPU* paquete) {
         return;
     }
 
-    // Leer el contenido del marco
+    // Leer contenido de la página
     char* contenido = malloc(config_data_memoria.TAM_PAGINA + 1);
     memcpy(contenido, memoria_principal + direccion_fisica, config_data_memoria.TAM_PAGINA);
     contenido[config_data_memoria.TAM_PAGINA] = '\0';
 
+    log_info(logger_memoria, "## PAG_COMPLETA - PID: %d - Marco: %d - Tamaño: %d",
+             pid, marco, config_data_memoria.TAM_PAGINA);
 
-    log_info(logger_memoria, "## PAG_COMPLETA - PID: %d - DF: %d - Tamaño: %d",
-             pid, direccion_fisica, config_data_memoria.TAM_PAGINA);
+    enviar_paquete_instruccion(socket, contenido, PAG_COMPLETA, logger_memoria, config_data_memoria.RETARDO_MEMORIA);
 
-
-    enviar_paquete_instruccion(socket, contenido, logger_memoria, config_data_memoria.RETARDO_MEMORIA);
-
-    // Registrar métrica
+    // Métrica
     pthread_mutex_lock(&metricas_mtx);
     char* clave = string_itoa(pid);
     t_metricas_proceso* m = dictionary_get(metricas_por_pid, clave);
@@ -873,7 +911,7 @@ void recibir_marco(int socket, t_paquete_CPU* paquete) {
 
     // Enviar marco a CPU (como string)
     char* marco_str = string_itoa(marco);
-    enviar_paquete_instruccion(socket, marco_str, logger_memoria, 0);
+    enviar_paquete_instruccion(socket, marco_str, MARCO, logger_memoria, 0);
     free(marco_str);
     free(direccion_logica);
     string_iterate_lines(tokens, (void (*)(char*)) free);
@@ -893,55 +931,55 @@ void recibir_actualizar_memoria(int socket, t_paquete_CPU* paquete) {
     memcpy(&pid, paquete->buffer->stream + desplazamiento, sizeof(int));
     desplazamiento += sizeof(int);
 
-    // Leer marco
-    uint32_t marco_len;
-    memcpy(&marco_len, paquete->buffer->stream + desplazamiento, sizeof(uint32_t));
+    // Marco (int directo)
+    int marco;
+    memcpy(&marco, paquete->buffer->stream + desplazamiento, sizeof(int));
+    desplazamiento += sizeof(int);
+
+    // Longitud del contenido (uint32_t)
+    uint32_t contenido_len;
+    memcpy(&contenido_len, paquete->buffer->stream + desplazamiento, sizeof(uint32_t));
     desplazamiento += sizeof(uint32_t);
 
-    char* marco_str = malloc(marco_len + 1);
-    memcpy(marco_str, paquete->buffer->stream + desplazamiento, marco_len);
-    marco_str[marco_len] = '\0';
-    desplazamiento += marco_len;
+    // Contenido (char*)
+    char* contenido = malloc(contenido_len + 1);
+    memcpy(contenido, paquete->buffer->stream + desplazamiento, contenido_len);
+    contenido[contenido_len] = '\0';
 
-    int marco = atoi(marco_str);
-
-    // Leer contenido
-    uint32_t pagina_len;
-    memcpy(&pagina_len, paquete->buffer->stream + desplazamiento, sizeof(uint32_t));
-    desplazamiento += sizeof(uint32_t);
-
-    char* contenido = malloc(pagina_len + 1);
-    memcpy(contenido, paquete->buffer->stream + desplazamiento, pagina_len);
-    contenido[pagina_len] = '\0';
-
-    // Validación de límites
+    // Calcular dirección física
     int direccion_fisica = marco * config_data_memoria.TAM_PAGINA;
-    if (direccion_fisica + pagina_len > config_data_memoria.TAM_MEMORIA) {
+
+    // Validar rango
+    if (direccion_fisica + contenido_len > config_data_memoria.TAM_MEMORIA) {
         log_error(logger_memoria, "PID %d intento ACTUALIZAR_MEM fuera de rango!", pid);
-        goto limpiar;
+        free(contenido);
+        return;
     }
 
     // Escribir en memoria principal
-    memcpy(memoria_principal + direccion_fisica, contenido, pagina_len);
+    memcpy(memoria_principal + direccion_fisica, contenido, contenido_len);
 
+    // Log obligatorio
     log_info(logger_memoria, "## Actualizar Memoria - PID: %d - Marco: %d - Tamaño: %d - Contenido: %s",
-             pid, marco, pagina_len, contenido);
+             pid, marco, contenido_len, contenido);
 
     // Marcar bit de modificado
+    char* pid_str = string_itoa(pid);
     pthread_mutex_lock(&tabla_mxt);
-    t_nivel_tabla* tabla = dictionary_get(tablas_por_proceso, string_itoa(pid));
+    t_nivel_tabla* tabla = dictionary_get(tablas_por_proceso, pid_str);
     pthread_mutex_unlock(&tabla_mxt);
     if (tabla) marcar_modificado_en_tabla(tabla, marco);
+    free(pid_str);
 
     // Enviar OK
     char* ok = strdup("OK");
-    enviar_paquete_instruccion(socket, ok, logger_memoria, config_data_memoria.RETARDO_MEMORIA);
+    enviar_paquete_instruccion(socket, ok, ACTUALIZAR_MEM, logger_memoria, config_data_memoria.RETARDO_MEMORIA);
 
-limpiar:
-    free(marco_str);
+    // Liberar memoria
     free(contenido);
     free(ok);
 }
+
 void procesar_suspension_proceso(t_paquete_kernel* paquete, int cliente_kernel) {
     int pid;
     memcpy(&pid, paquete->buffer->stream, sizeof(int));
@@ -995,4 +1033,39 @@ void dump_memoria() {
 
     log_info(logger_memoria, "Marcos libres: %d", libres);
     log_info(logger_memoria, "=============================");
+}
+
+void recibir_pagina(int socket, t_paquete_CPU* paquete) {
+    int pid, marco;
+
+    // Recibir el paquete con el PID y el número de marco
+    recv(socket, &(paquete->buffer->size), sizeof(int), MSG_WAITALL);
+    paquete->buffer->stream = malloc(paquete->buffer->size);
+    recv(socket, paquete->buffer->stream, paquete->buffer->size, MSG_WAITALL);
+
+    int desp = 0;
+    memcpy(&pid, paquete->buffer->stream + desp, sizeof(int));
+    desp += sizeof(int);
+    memcpy(&marco, paquete->buffer->stream + desp, sizeof(int));
+
+    // Calcular la dirección física base del marco
+    int direccion_fisica = marco * config_data_memoria.TAM_PAGINA;
+
+    // Validación de rango
+    if (direccion_fisica + config_data_memoria.TAM_PAGINA > config_data_memoria.TAM_MEMORIA) {
+        log_error(logger_memoria, "PID %d intento leer página fuera de rango. Marco: %d", pid, marco);
+        return;
+    }
+
+    // Leer contenido de la página
+    char* contenido = malloc(config_data_memoria.TAM_PAGINA + 1);
+    memcpy(contenido, memoria_principal + direccion_fisica, config_data_memoria.TAM_PAGINA);
+    contenido[config_data_memoria.TAM_PAGINA] = '\0';
+
+    log_info(logger_memoria, "## Enviar Página - PID: %d - Marco: %d - Contenido: %s", pid, marco, contenido);
+
+    enviar_paquete_instruccion(socket, contenido, PAGINA, logger_memoria, config_data_memoria.RETARDO_MEMORIA);
+
+    free(contenido);
+    free(paquete->buffer->stream);
 }
