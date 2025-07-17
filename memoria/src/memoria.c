@@ -116,11 +116,17 @@ void* gestionar_hilo_kernel(void* arg){
     handshake_recibidos(1, cliente_kernel);
     log_info(logger_memoria, "Servidor %d conectado con el Kernel %d", servidor_memoria, cliente_kernel);
     log_info(logger_memoria, "## Kernel conectado - FD del socket %d", cliente_kernel);
+    t_paquete_kernel* paquete; 
+    while(1){
+        paquete = recibir_paquete_kernel(cliente_kernel);
+        int bytes_recibidos = recv(cliente_kernel, &paquete, sizeof(t_paquete_CPU), 0);
 
-    t_paquete_kernel* paquete = recibir_paquete_kernel(cliente_kernel);
-    log_info(logger_memoria, "tenemos paquete");
-    t_operaciones_kernel operacion = paquete->codigo_operacion;
-
+        if(bytes_recibidos <= 0){
+            log_warning(logger_memoria, "Kernel FD %d desconectado", cliente_kernel);
+            break;
+        }
+    }
+        t_operaciones_kernel operacion = paquete->codigo_operacion;
     switch (operacion) {
         case CREACION_PROCESO:
             procesar_creacion_proceso(paquete, cliente_kernel);

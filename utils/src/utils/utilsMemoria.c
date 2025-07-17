@@ -91,11 +91,10 @@ void handshake_recibidos(int respuesta_recibida, int cliente){
 
 t_paquete_kernel* recibir_paquete_kernel(int cliente_kernel){
 
-    
     t_paquete_kernel* paquete = malloc(sizeof(t_paquete_kernel));
     paquete->buffer = malloc(sizeof(t_buffer));
 
-    recv(cliente_kernel, &paquete->codigo_operacion, sizeof(paquete->codigo_operacion), MSG_WAITALL);
+    //recv(cliente_kernel, &paquete->codigo_operacion, sizeof(paquete->codigo_operacion), MSG_WAITALL);
 
     // Envío confirmación al Kernel
     int confirmacion = 1;
@@ -110,7 +109,7 @@ t_paquete_CPU* recibir_paquete_cpu(int cliente_CPU){
     t_paquete_CPU* paquete = malloc(sizeof(t_paquete_CPU));
     paquete->buffer = malloc(sizeof(t_buffer));
     
-    recv(cliente_CPU, &paquete->codigo_operacion, sizeof(paquete->codigo_operacion), MSG_WAITALL);
+    //recv(cliente_CPU, &paquete->codigo_operacion, sizeof(paquete->codigo_operacion), MSG_WAITALL);
 
     // Envío confirmación al Cpu
     int confirmacion = 1;
