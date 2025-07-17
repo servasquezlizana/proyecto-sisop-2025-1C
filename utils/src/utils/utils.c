@@ -183,3 +183,38 @@ void enviarHandshake(int respuestaEsperada, int handshake, int fd_conexion)
     }
     printf("Hanshake finalizado \n");
 }
+
+t_paquete* recibir_paquete(int unSocket, t_log * unLogger)
+{
+    t_paquete* valoresSerializados = malloc(sizeof(t_paquete));
+    valoresSerializados->buffer = malloc(sizeof(t_buffer));
+        
+    // Primero recibimos el codigo de operacion
+    int bytesRecibidos = recv(unSocket, &(valoresSerializados->codigo_operacion), sizeof(int), MSG_WAITALL);
+    if (bytesRecibidos <= 0)
+    {
+        // El otro lado cerró la conexión o hubo un error
+        log_info(unLogger,"La conexión fue cerrada por memoria o hubo un error.");
+        free(valoresSerializados->buffer);
+        free(valoresSerializados);
+        return NULL;
+    }
+
+    if (recv(unSocket, &(valoresSerializados->buffer->size), sizeof(uint32_t), MSG_WAITALL) <= 0) {
+        log_error(unLogger, "Error al recibir tamaño del buffer size Memoria");
+        free(valoresSerializados->buffer);
+        free(valoresSerializados);
+        return NULL;
+    }
+
+    valoresSerializados->buffer->stream = malloc(valoresSerializados->buffer->size);
+
+    if (recv(unSocket, valoresSerializados->buffer->stream, valoresSerializados->buffer->size, MSG_WAITALL) <= 0) {
+        log_error(unLogger, "Error al recibir el contenido del buffer stream Memoria");
+        free(valoresSerializados->buffer);
+        free(valoresSerializados);
+        return NULL;
+    }
+
+    return valoresSerializados;
+}

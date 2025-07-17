@@ -68,13 +68,14 @@ typedef struct {
 } t_paquete_kernel;
 
 typedef enum{
-    ACTUALIZAR_PC, //Por el momento se desestima.
     P_INSTRUCCION,
     R_MEM,
     W_MEM,
     PAG_COMPLETA,
     MARCO,
-    ACTUALIZAR_MEM
+    ACTUALIZAR_MEM,
+    TAM_PAGS,
+    PAGINA
 }t_operaciones_cpu;
 
 typedef struct {
@@ -130,7 +131,8 @@ void liberar_tabla_nivel(t_nivel_tabla*);
 void finalizar_proceso(int);
 char* obtener_instruccion(int, int); 
 void retardo(int);
-void enviar_paquete_instruccion(int, char*, t_log*, int);
+void enviar_paquete_instruccion(int, char*, t_operaciones_cpu, t_log*, int);
+void enviar_configuracion_a_cpu(int);
 void enviar_instruccion(int, t_paquete_CPU*, t_log*);
 void deserializar_buffer(int, t_paquete_CPU*, int*, int*, int*);
 void recibir_lectura_memoria(int, t_paquete_CPU*);
@@ -138,6 +140,7 @@ void marcar_modificado_en_tabla(t_nivel_tabla*, int);
 void recibir_escritura_memoria(int, t_paquete_CPU*);
 void recibir_pagina_completa(int, t_paquete_CPU*);
 void recibir_marco(int, t_paquete_CPU*);
+void recibir_pagina(int, t_paquete_CPU*);
 void recibir_actualizar_memoria(int, t_paquete_CPU*);
 void dump_memoria();
 void procesar_desuspension_proceso(t_paquete_kernel*, int);

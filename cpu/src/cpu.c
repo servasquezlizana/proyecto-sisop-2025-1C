@@ -2,8 +2,9 @@
 #include <utils/utils.h>
 
 int main(int argc, char* argv[]){
-    identificador = argv[1];
-    iniciar_parametros_globales();
+    //identificador = argv[1];
+    identificador = "1";
+    iniciar_parametros_globales(identificador);
     iniciar_conexion_modulos();
     crear_estructuras_tlb_cache();
     pthread_t hilo_cicloDeEjecucion;
@@ -14,9 +15,16 @@ int main(int argc, char* argv[]){
 }
 
 /* PARAMETROS */
-void iniciar_parametros_globales()
+void iniciar_parametros_globales(char* identificador)
 {
-    config_cpu = config_create("./cpu.config");
+    char* archivo_config_cpu = string_new();
+
+    string_append(&archivo_config_cpu, "./cpu");
+    string_append(&archivo_config_cpu, identificador);
+    string_append(&archivo_config_cpu, ".config");
+
+    config_cpu = config_create(archivo_config_cpu);
+
     ip_memoria = config_get_string_value(config_cpu,"IP_MEMORIA");
     puerto_memoria = config_get_string_value(config_cpu,"PUERTO_MEMORIA");
     ip_kernel = config_get_string_value(config_cpu,"IP_KERNEL");
@@ -34,26 +42,24 @@ void iniciar_parametros_globales()
     cache_habilitada = entradas_cache;
 
     char* archivo_logger_obligatorio = string_new();
-    char* nombre_cpu = string_new();
-    string_append(&archivo_logger_obligatorio, "cpu_");
+    string_append(&archivo_logger_obligatorio, "cpu");
     string_append(&archivo_logger_obligatorio, identificador);
-    //string_append(&archivo_logger_obligatorio, "cpu1");
     string_append(&archivo_logger_obligatorio, "_log_obligatorio.log");
-    //string_append(&nombre_cpu, "cpu_");
-    string_append(&nombre_cpu, identificador);
-    string_append(&nombre_cpu, "cpu1");
 
-    
-    logger_obligatorio_cpu = log_create(archivo_logger_obligatorio, nombre_cpu, 1, LOG_LEVEL_INFO);
-    
+    char* nombre_cpu = string_new();
+    string_append(&nombre_cpu, "cpu");
+    string_append(&nombre_cpu, identificador);
+
     char* nombre_cpu_dup = string_duplicate(nombre_cpu);
     string_append(&nombre_cpu, "_logs.log");
-   
+
     logger_cpu = log_create(nombre_cpu, nombre_cpu_dup, 1, LOG_LEVEL_INFO);
+    logger_obligatorio_cpu = log_create(archivo_logger_obligatorio, nombre_cpu, 1, LOG_LEVEL_INFO);
 
     free(archivo_logger_obligatorio);
     free(nombre_cpu);
     free(nombre_cpu_dup);
+    free(archivo_config_cpu);
 }
 
 /* COMUNICACIONES */
@@ -74,19 +80,16 @@ void canal_dispatch()
 {
     fd_conexion_server_dispatch = crear_conexion(ip_kernel, puerto_escucha_dispatch, logger_cpu, "CANAL DISPATCH");
     enviarHandshake(1, 2, fd_conexion_server_dispatch);
-    //enviarPaqueteKernel(fd_conexion_server_dispatch, NEW_CPU, identificador);
-    enviarPaqueteKernel(fd_conexion_server_dispatch, NEW_CPU, "cpu bien piola");
-    //faltaria el OK
+    enviarPaqueteKernel(fd_conexion_server_dispatch, NEW_CPU, identificador);
+    recibirOK(fd_conexion_server_dispatch);
 }
 
 void canal_interrupt()
 {
     fd_conexion_server_interrupt = crear_conexion(ip_kernel, puerto_escucha_interrupt, logger_cpu, "CANAL INTERRUPT");
     enviarHandshake(1, 5, fd_conexion_server_interrupt);
-    //enviarPaqueteKernel(fd_conexion_server_interrupt, NEW_CPU, identificador);
-    enviarPaqueteKernel(fd_conexion_server_interrupt, NEW_CPU, "cpu bien piola");
-    //faltaria el ok
-
+    enviarPaqueteKernel(fd_conexion_server_interrupt, NEW_CPU, identificador);
+    recibirOK(fd_conexion_server_interrupt);
 }
 
 void canal_memoria()
@@ -282,7 +285,7 @@ void ejecutar_operacion_write_read(char* direccion_logica, char* datos, char* ta
             log_info(logger_obligatorio_cpu, "PID: %d - Cache Miss - Pagina: %d", pid_pc->pid, nro_pagina);
 
             // 1. Pedir la página completa a memoria
-            enviarPaqueteMemoria(fd_conexion_server_memoria, PAG_COMPLETA, &(pid_pc->pid), &nro_marco, NULL);
+            enviarPaqueteMemoria(fd_conexion_server_memoria, PAGINA, &(pid_pc->pid), &nro_marco, NULL);
             char* pagina_completa = (char*)recibirPaqueteMemoria(fd_conexion_server_memoria);
 
             if(caso == READ){
@@ -339,7 +342,7 @@ void ejecutar_operacion_write_read(char* direccion_logica, char* datos, char* ta
         }else if(caso == WRITE){
             log_info(logger_obligatorio_cpu, "## %s ## PID: %d - Acción: ESCRITURA - Dirección Física: %s - Valor: %s", identificador, pid_pc->pid, df_log, datos);
             enviarPaqueteMemoria(fd_conexion_server_memoria, W_MEM, &(pid_pc->pid), df_log, datos);
-            recibirOKMemoria(fd_conexion_server_memoria);
+            recibirOK(fd_conexion_server_memoria);
 
         }
     }
@@ -368,7 +371,7 @@ static void escribir_pagina_sucia_a_memoria(int indice_victima)
         
         // Aquí asumimos que tienes un opcode ACTUALIZAR_PAG_COMPLETA que espera PID, marco y contenido.
         enviarPaqueteMemoria(fd_conexion_server_memoria, ACTUALIZAR_MEM, &(pid_pc->pid), &(cache_memoria[indice_victima].marco), cache_memoria[indice_victima].contenido);
-        recibirOKMemoria(fd_conexion_server_memoria); // Esperar confirmación
+        recibirOK(fd_conexion_server_memoria); // Esperar confirmación
     }
 return;
 }
@@ -514,7 +517,7 @@ void enviarPaqueteMemoria(int fd_conexion, int instruccion, void* valoresAEnviar
     case MARCO: // ACA ENVIO EL PID (INT) Y LA DIRECCION LOGICA (CHAR*)
         int* pid_p2 = (int*)valoresAEnviar;
         char* direccion_logica = (char*)masValores;
-        int direccion_logica_length = strlen(direccion_fisica);
+        int direccion_logica_length = strlen(direccion_logica);
         buffer->size = 2 * sizeof(uint32_t) + direccion_logica_length;
         buffer->stream = malloc(buffer->size);
         memcpy(buffer->stream + desplazamiento, pid_p2, sizeof(uint32_t));
@@ -674,9 +677,10 @@ void* recibirPaqueteKernel(int unSocket)
         free(proceso);
         break;
     case INTERRUPCION:
-        int pid;
-        memcpy(&pid, streamAux, sizeof(int));
-        valores = &pid;
+        int* pid = malloc(sizeof(int));
+        memcpy(pid, streamAux, sizeof(int));
+        valores = pid;
+        free(pid);
         break;  
     default:
         perror("OPCODE INVALIDO");
@@ -727,6 +731,15 @@ void* recibirPaqueteMemoria(int unSocket)
 
     switch (valoresSerializados->codigo_operacion)
     {
+    case PAGINA:
+        int page_length = 0;
+        memcpy(&page_length, streamAux, sizeof(int));
+        streamAux += sizeof(int);
+        char* page = malloc(page_length);
+        valores = malloc(page_length);
+        memcpy(page, streamAux, page_length);
+        valores = page;
+        break;
     case P_INSTRUCCION:
         int nextInstruction_length = 0;
         memcpy(&nextInstruction_length, streamAux, sizeof(int));
@@ -738,11 +751,13 @@ void* recibirPaqueteMemoria(int unSocket)
         valores = nextInstruction;
         break;
     case R_MEM:
-        uint32_t bytesEnviados = 0;
-        memcpy(&bytesEnviados, streamAux, sizeof(uint32_t));
-        streamAux += sizeof(uint32_t);
-        valores = malloc(sizeof(uint32_t));
-        memcpy(valores, &bytesEnviados, sizeof(uint32_t));
+        int contenido_length = 0;
+        memcpy(&contenido_length, streamAux, sizeof(int));
+        streamAux += sizeof(int);
+        char* contenido = malloc(contenido_length);
+        valores = malloc(contenido_length);
+        memcpy(contenido, streamAux, contenido_length);
+        valores = contenido;
         break;
     case TAM_PAGS:
         memcpy(&tam_pags, streamAux, sizeof(int));
@@ -750,10 +765,6 @@ void* recibirPaqueteMemoria(int unSocket)
         memcpy(&cant_entradas_tabla, streamAux, sizeof(int));
         streamAux += sizeof(uint32_t);
         memcpy(&cant_niveles, streamAux, sizeof(int));
-        break;
-    case OK:
-        break;
-    default:
         break;
     }
 
@@ -764,7 +775,7 @@ void* recibirPaqueteMemoria(int unSocket)
     return valores;
 }
 
-void recibirOKMemoria(int unSocket)
+void recibirOK(int unSocket)
 {
     t_paquete* valoresSerializados = malloc(sizeof(t_paquete));
     recv(unSocket, &(valoresSerializados->codigo_operacion), sizeof(int), MSG_WAITALL);

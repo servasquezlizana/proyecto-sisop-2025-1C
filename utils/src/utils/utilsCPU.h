@@ -62,6 +62,7 @@ typedef enum{
     ACTUALIZAR_MEM,
     PAG_COMPLETA,
     MARCO,
+    PAGINA,
 } op_code_C_M;
 typedef enum{
     PROCESSO,
@@ -100,7 +101,7 @@ int puntero_clock = 0;
 int cache_entradas_ocupadas = 0;
 
 /* PARAMETROS */
-void iniciar_parametros_globales();
+void iniciar_parametros_globales(char* identificador);
 
 /* COMUNICACIONES */
 void iniciar_conexion_modulos();
@@ -134,7 +135,7 @@ void enviarHandshake_CPU(int respuestaEsperada, int fd_conexion);
 /*RCVS*/
 void* recibirPaqueteKernel(int unSocket);
 void* recibirPaqueteMemoria(int unSocket);
-void recibirOKMemoria(int unSocket);
+void recibirOK(int unSocket);
 
 /* CHECK INTERRUPT */
 void chequeoInterrupcion(int pid);
