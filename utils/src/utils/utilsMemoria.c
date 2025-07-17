@@ -505,6 +505,14 @@ void suspender_proceso(int pid) {
     list_destroy_and_destroy_elements(lista_marcos, free);  // libera cada int* adentro de la lista
     dictionary_remove(marcos_por_pid, clave_pid);           // elimina el PID del diccionario de marcos
     log_info(logger_memoria, "PID %d suspendido correctamente: marcos liberados y swap actualizado", pid);
+    // Incrementar métrica: bajadas a swap
+    pthread_mutex_lock(&metricas_mtx);
+    t_metricas_proceso* metricas = dictionary_get(metricas_por_pid, clave_pid);
+    if (metricas) {
+    metricas->bajadas_a_swap++;
+}
+    pthread_mutex_unlock(&metricas_mtx);
+
 
     free(clave_pid);  // liberar memoria dinámica usada como clave
 }
@@ -569,6 +577,14 @@ void reanudar_proceso(int pid, int tamanio) {
     free(clave_pid);
 
     log_info(logger_memoria, "PID %d reanudado correctamente con %d páginas", pid, paginas_necesarias);
+    // Incrementar métrica: subidas a memoria
+    pthread_mutex_lock(&metricas_mtx);
+    t_metricas_proceso* metricas = dictionary_get(metricas_por_pid, clave_pid);
+    if (metricas) {
+    metricas->subidas_a_memoria++;
+}
+    pthread_mutex_unlock(&metricas_mtx);
+
 }
 // Finaliza un proceso: libera marcos, elimina entradas del diccionario, libera la tabla de paginas y limpia swap (opcional)
 void finalizar_proceso(int pid) {
