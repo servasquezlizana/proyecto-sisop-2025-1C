@@ -58,7 +58,7 @@ int main(int argc, char *argv[]) {
     logger_kernel = log_create("kernel.log", "KERNEL", 1, log_level);
 
     // 3. Conexión cliente a Memoria
-    conexion_memoria = crear_conexion(config_kernel_global.IP_MEMORIA, config_kernel_global.PUERTO_MEMORIA, logger_kernel, NULL);
+    conexion_memoria = crear_conexion(config_kernel_global.IP_MEMORIA, config_kernel_global.PUERTO_MEMORIA, logger_kernel, "memoria");
     if (conexion_memoria == -1) {
         log_error(logger_kernel, "Error al conectar con Memoria");
         return 1;
@@ -77,7 +77,7 @@ int main(int argc, char *argv[]) {
         config_kernel_global.PUERTO_KERNEL_DISPATCH,
         config_kernel_global.PUERTO_KERNEL_INTERRUPT,
         config_kernel_global.PUERTO_IO);
-
+    
     // 6. Crear hilos para atender conexiones de CPU y IO
     pthread_t hilo_dispatch, hilo_interrupt, hilo_io;
     pthread_create(&hilo_dispatch, NULL, atender_dispatch, (void*)&server_dispatch);
@@ -93,6 +93,9 @@ int main(int argc, char *argv[]) {
     sem_init(&sem_procesos_en_ready, 0, 0);
     sem_init(&sem_procesos_en_blocked, 0, 0);
 
+    printf("Presione ENTER para comenzar la planificación\n");
+    getchar();
+    
     // 9. Crear hilos de planificadores (largo, corto y mediano plazo)
     pthread_t hilo_largo_plazo, hilo_corto_plazo, hilo_mediano_plazo;
     pthread_create(&hilo_largo_plazo, NULL, planificador_largo_plazo, (void*)&config_kernel_global);
@@ -100,6 +103,7 @@ int main(int argc, char *argv[]) {
     pthread_create(&hilo_mediano_plazo, NULL, planificador_mediano_plazo, NULL);
 
     // Crear el proceso inicial usando los argumentos
+    log_info(logger_kernel, "Creando primer proceso..");
     crear_nuevo_proceso(archivo_pseudocodigo, tamanio_proceso);
 
     // 10. Esperar finalización de todos los hilos (el kernel queda corriendo)

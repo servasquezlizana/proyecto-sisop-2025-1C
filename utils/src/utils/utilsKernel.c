@@ -167,18 +167,40 @@ void mover_proceso(t_list* origen, t_list* destino, pcb* proceso, estado_proceso
 
 
 // Consulta a memoria si hay espacio disponible para el proceso
-bool memoria_disponible(int memoria_requerida) {
-    int conexion = crear_conexion(config_kernel_global.IP_MEMORIA, config_kernel_global.PUERTO_MEMORIA, logger_kernel, NULL);
-    if (conexion < 0) return false;
-    int codigo = SOLICITAR_MEMORIA;
-    send(conexion, &codigo, sizeof(int), 0);
-    send(conexion, &memoria_requerida, sizeof(int), 0);
-    int respuesta;
-    recv(conexion, &respuesta, sizeof(int), 0);
-    close(conexion);
-    log_info(logger_kernel, "Respuesta de memoria: %s", respuesta == 1 ? "Disponible" : "No disponible");
-    return respuesta == 1;
+bool memoria_disponible(int pid, int tamanio) {
+   int conexion = crear_conexion(config_kernel_global.IP_MEMORIA, config_kernel_global.PUERTO_MEMORIA, logger_kernel, "memoria");
+   if (conexion < 0){
+       log_error(logger_kernel, "No se pudo conectar con memoria para consultar espacio disponible..");
+       return false;
+   }
+   int codigo = CREACION_PROCESO;
+   log_info(logger_kernel, "Consultando si hay memoria disponible..");
+  
+   //tengo que enviarle un paquete con pid y tamanio del proceso
+
+   t_paquete* paquete = crear_paquete();
+   paquete->codigo_operacion = codigo;
+   agregar_a_paquete(paquete, &pid, sizeof(int));
+   agregar_a_paquete(paquete, &tamanio, sizeof(int));
+
+   enviar_paquete(paquete, conexion, logger_kernel);
+   eliminar_paquete(paquete);
+  
+   int respuesta;
+   if (recv(conexion, &respuesta, sizeof(int), 0) <= 0) {
+       log_error(logger_kernel, "Error al recibir la respuesta de Memoria.");
+       close(conexion);
+       return false;
+   }
+   close(conexion);
+   if (respuesta != 1) {
+       log_error(logger_kernel, "No hay memoria disponible para el proceso PID=%d", pid);
+       return false;
+   }
+   log_info(logger_kernel, "Hay memoria disponible para el proceso PID=%d", pid);
+   return true;
 }
+
 
 // Serializa un PCB para enviarlo por socket
 void* serializar_pcb(pcb* proceso, int* bytes) {
@@ -237,7 +259,7 @@ void* planificador_largo_plazo(void* arg) {
         pthread_mutex_lock(&mutex_cola_suspended_ready);
         while (!list_is_empty(cola_suspended_ready)) {
             pcb* p = list_get(cola_suspended_ready, 0);
-            if (memoria_disponible(p->memoria_requerida)) {
+            if (memoria_disponible(p->pid, p->memoria_requerida)) {
                 list_remove(cola_suspended_ready, 0);
                 pthread_mutex_unlock(&mutex_cola_suspended_ready);
                 pthread_mutex_lock(&mutex_cola_ready);
@@ -261,7 +283,7 @@ void* planificador_largo_plazo(void* arg) {
         if (strcmp(config.ALGORITMO_INGRESO_A_READY, "FIFO") == 0) {
             if (!list_is_empty(cola_new)) {
                 pcb* p = list_get(cola_new, 0);
-                if (memoria_disponible(p->memoria_requerida)) {
+                if (memoria_disponible(p->pid, p->memoria_requerida)) {
                     list_remove(cola_new, 0);
                     pthread_mutex_unlock(&mutex_cola_new);
                     pthread_mutex_lock(&mutex_cola_ready);
@@ -283,7 +305,7 @@ void* planificador_largo_plazo(void* arg) {
                 pcb* pcb_min = NULL;
                 for (int i = 0; i < list_size(cola_new); i++) {
                     pcb* p = list_get(cola_new, i);
-                    if (!memoria_disponible(p->memoria_requerida))
+                    if (!memoria_disponible(p->pid, p->memoria_requerida))
                         continue;
                     if (pcb_min == NULL || p->memoria_requerida < pcb_min->memoria_requerida) {
                         pcb_min = p;
@@ -606,6 +628,7 @@ void crear_nuevo_proceso(char* archivo, int tamanio) {
     static int siguiente_pid = 0;
     int pid = siguiente_pid++;
 
+    enviar_proceso_a_memoria(pid, tamanio, archivo);
     if (!enviar_proceso_a_memoria(pid, tamanio, archivo)) {
         log_error(logger_kernel, "Fallo al enviar proceso a Memoria, no se crea el PCB.");
         return;
@@ -624,7 +647,7 @@ void crear_nuevo_proceso(char* archivo, int tamanio) {
 
 
 bool enviar_proceso_a_memoria(int pid, int tamanio, const char* path_archivo) {
-    int conexion = crear_conexion(config_kernel_global.IP_MEMORIA, config_kernel_global.PUERTO_MEMORIA, logger_kernel, NULL);
+    int conexion = crear_conexion(config_kernel_global.IP_MEMORIA, config_kernel_global.PUERTO_MEMORIA, logger_kernel, "memoria");
     if (conexion < 0) {
         log_error(logger_kernel, "No se pudo conectar a Memoria para crear proceso.");
         return false;

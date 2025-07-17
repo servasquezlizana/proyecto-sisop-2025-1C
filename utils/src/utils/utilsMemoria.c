@@ -105,6 +105,12 @@ t_paquete_CPU* recibir_paquete_cpu(int cliente_CPU){
     
     t_paquete_CPU* paquete = malloc(sizeof(t_paquete_CPU));
     paquete->buffer = malloc(sizeof(t_buffer));
+    log_info(logger_memoria, "ESPERANDO paquete..");
+   //log_debug(logger_memoria, cliente_kernel);
+   //log_debug(logger_memoria, &paquete->codigo_operacion);
+   //log_debug(logger_memoria, sizeof(paquete->codigo_operacion));
+   //hay un problema aca
+
     
     recv(cliente_CPU, &paquete->codigo_operacion, sizeof(paquete->codigo_operacion), MSG_WAITALL);
 

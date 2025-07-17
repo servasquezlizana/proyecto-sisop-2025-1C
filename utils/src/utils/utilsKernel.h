@@ -131,7 +131,7 @@ void destruir_colas_planificacion();
 void destruir_colas_mutex_planificacion();
 void destruir_semaforos();
 void mover_proceso(t_list* origen, t_list* destino, pcb* proceso, estado_proceso nuevo_estado);
-bool memoria_disponible(int memoria_requerida);
+bool memoria_disponible(int pid, int tamanio);
 void* planificador_largo_plazo(void* arg);
 void* planificador_corto_plazo(void* arg);
 void enviar_a_cpu(pcb* proceso);
