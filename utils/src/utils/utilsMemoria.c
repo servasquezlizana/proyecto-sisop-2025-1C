@@ -97,6 +97,10 @@ t_paquete_kernel* recibir_paquete_kernel(int cliente_kernel){
 
     recv(cliente_kernel, &paquete->codigo_operacion, sizeof(paquete->codigo_operacion), MSG_WAITALL);
 
+    // Envío confirmación al Kernel
+    int confirmacion = 1;
+    send(cliente_kernel, &confirmacion, sizeof(confirmacion), 0);
+
     return paquete;
 }
 
@@ -107,6 +111,10 @@ t_paquete_CPU* recibir_paquete_cpu(int cliente_CPU){
     paquete->buffer = malloc(sizeof(t_buffer));
     
     recv(cliente_CPU, &paquete->codigo_operacion, sizeof(paquete->codigo_operacion), MSG_WAITALL);
+
+    // Envío confirmación al Cpu
+    int confirmacion = 1;
+    send(cliente_CPU, &confirmacion, sizeof(confirmacion), 0);
 
     return paquete;
 }
