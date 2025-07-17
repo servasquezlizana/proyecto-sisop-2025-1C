@@ -35,8 +35,9 @@ void iniciar_parametros_globales(char* identificador)
     entradas_cache = config_get_int_value(config_cpu,"ENTRADAS_CACHE");
     reemplazo_cache = config_get_string_value(config_cpu,"REEMPLAZO_CACHE");
     retardo_cache = config_get_int_value(config_cpu,"RETARDO_CACHE");
+    log_level_char = config_get_string_value(config_cpu,"LOG_LEVEL");
 
-    log_level = config_get_string_value(config_cpu,"LOG_LEVEL");
+    log_level = log_level_from_string(log_level_char);
 
     tlb_habilitada = entradas_tlb;
     cache_habilitada = entradas_cache;
@@ -53,8 +54,8 @@ void iniciar_parametros_globales(char* identificador)
     char* nombre_cpu_dup = string_duplicate(nombre_cpu);
     string_append(&nombre_cpu, "_logs.log");
 
-    logger_cpu = log_create(nombre_cpu, nombre_cpu_dup, 1, LOG_LEVEL_INFO);
-    logger_obligatorio_cpu = log_create(archivo_logger_obligatorio, nombre_cpu, 1, LOG_LEVEL_INFO);
+    logger_cpu = log_create(nombre_cpu, nombre_cpu_dup, 1, log_level);
+    logger_obligatorio_cpu = log_create(archivo_logger_obligatorio, nombre_cpu, 1, log_level);
 
     free(archivo_logger_obligatorio);
     free(nombre_cpu);
@@ -79,7 +80,7 @@ void iniciar_conexion_modulos()
 void canal_dispatch()
 {
     fd_conexion_server_dispatch = crear_conexion(ip_kernel, puerto_escucha_dispatch, logger_cpu, "CANAL DISPATCH");
-    enviarHandshake(1, 2, fd_conexion_server_dispatch);
+    recibirHandshake(1, 2, fd_conexion_server_dispatch);
     enviarPaqueteKernel(fd_conexion_server_dispatch, NEW_CPU, identificador);
     recibirOK(fd_conexion_server_dispatch);
 }
@@ -87,7 +88,7 @@ void canal_dispatch()
 void canal_interrupt()
 {
     fd_conexion_server_interrupt = crear_conexion(ip_kernel, puerto_escucha_interrupt, logger_cpu, "CANAL INTERRUPT");
-    enviarHandshake(1, 5, fd_conexion_server_interrupt);
+    recibirHandshake(1, 5, fd_conexion_server_interrupt);
     enviarPaqueteKernel(fd_conexion_server_interrupt, NEW_CPU, identificador);
     recibirOK(fd_conexion_server_interrupt);
 }
@@ -95,7 +96,7 @@ void canal_interrupt()
 void canal_memoria()
 {   
     fd_conexion_server_memoria = crear_conexion(ip_memoria, puerto_memoria, logger_cpu, "CANAL MEMORIA");
-    enviarHandshake(3, 2, fd_conexion_server_memoria);
+    recibirHandshake(3, 2, fd_conexion_server_memoria);
     void* aux = (void*)recibirPaqueteMemoria(fd_conexion_server_memoria);
     free(aux);
 }

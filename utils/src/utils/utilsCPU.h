@@ -22,7 +22,9 @@ char* reemplazo_tlb;
 int entradas_cache;
 char* reemplazo_cache;
 int retardo_cache;
-char* log_level;
+char* log_level_char;
+
+t_log_level log_level;
 
 /* Looger */
 t_log* logger_cpu;

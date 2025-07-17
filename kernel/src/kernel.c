@@ -42,10 +42,12 @@ int conexion_memoria = -1;       // Socket para Memoria
 // Función principal del Kernel
 
 int main(int argc, char *argv[]) {
-    if (argc < 3) {
+    argv[1] = "MEMORIA_BASE";
+    argv[2] = "256";
+    /*    if (argc < 3) {
         printf("Cantidad de Argumentos Ingresados Invalida\n");
         exit(EXIT_FAILURE);
-    }
+    }*/
 
     char *archivo_pseudocodigo = argv[1];
     int tamanio_proceso = atoi(argv[2]);
