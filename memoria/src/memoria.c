@@ -14,7 +14,7 @@ int main() {
     config_data_memoria = inicializarConfiguracionMemoria();
 
     t_log_level log_level = log_level_from_string(config_data_memoria.LOG_LEVEL);
-    logger_memoria = log_create("memoria.log", "memoria", 0, log_level);
+    logger_memoria = log_create("memoria.log", "memoria", 1, log_level);
 
     inicializar_estructuras_memoria();
     memoria_principal = malloc(config_data_memoria.TAM_MEMORIA);
@@ -112,21 +112,16 @@ void* gestionar_hilo_cpu(void* arg){
 void* gestionar_hilo_kernel(void* arg){
     int servidor_memoria = *(int*)arg;
     int cliente_kernel = esperar_cliente(servidor_memoria, logger_memoria);
+    recibirHandshake(1,3,cliente_kernel);
 
-    handshake_recibidos(1, cliente_kernel);
     log_info(logger_memoria, "Servidor %d conectado con el Kernel %d", servidor_memoria, cliente_kernel);
     log_info(logger_memoria, "## Kernel conectado - FD del socket %d", cliente_kernel);
     t_paquete_kernel* paquete; 
     while(1){
+        int cliente_kernel1 = esperar_cliente(servidor_memoria, logger_memoria);
         paquete = recibir_paquete_kernel(cliente_kernel);
-        int bytes_recibidos = recv(cliente_kernel, &paquete, sizeof(t_paquete_CPU), 0);
-
-        if(bytes_recibidos <= 0){
-            log_warning(logger_memoria, "Kernel FD %d desconectado", cliente_kernel);
-            break;
-        }
-    }
         t_operaciones_kernel operacion = paquete->codigo_operacion;
+        log_info(logger_memoria, "cod op: %d", operacion);
     switch (operacion) {
         case CREACION_PROCESO:
             procesar_creacion_proceso(paquete, cliente_kernel);
@@ -144,7 +139,7 @@ void* gestionar_hilo_kernel(void* arg){
             dump_memoria();
             break;
     }
-
+    }
     free(paquete->buffer->stream);
     free(paquete->buffer);
     free(paquete);

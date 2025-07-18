@@ -150,7 +150,7 @@ void bloquear_por_io(pcb* p, char* dispositivo, int tiempo);
 bool dump_memoria(int pid);
 void crear_nuevo_proceso(char* archivo, int tamanio);
 char* leer_pseudocodigo(const char* path);
-bool enviar_proceso_a_memoria(int pid, int tamanio, const char* path_archivo);
+bool enviar_proceso_a_memoria(int pid, int tamanio, char* path_archivo);
 
 
 pcb* buscar_y_remover_de_lista_por_pid(t_list* lista, int pid);

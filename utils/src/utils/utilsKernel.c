@@ -646,8 +646,9 @@ void crear_nuevo_proceso(char* archivo, int tamanio) {
 }
 
 
-bool enviar_proceso_a_memoria(int pid, int tamanio, const char* path_archivo) {
+bool enviar_proceso_a_memoria(int pid, int tamanio, char* path_archivo) {
     int conexion = crear_conexion(config_kernel_global.IP_MEMORIA, config_kernel_global.PUERTO_MEMORIA, logger_kernel, "memoria");
+    log_info(logger_kernel, "Conectado exitosamente a Memoria por socket %d", conexion);
     if (conexion < 0) {
         log_error(logger_kernel, "No se pudo conectar a Memoria para crear proceso.");
         return false;
@@ -661,7 +662,7 @@ bool enviar_proceso_a_memoria(int pid, int tamanio, const char* path_archivo) {
     agregar_a_paquete(paquete, &pid, sizeof(int));
     agregar_a_paquete(paquete, &tamanio, sizeof(int));
     agregar_a_paquete(paquete, &largo_nombre, sizeof(int));
-    agregar_a_paquete(paquete, (void*) path_archivo, largo_nombre);
+    agregar_a_paquete(paquete, path_archivo, largo_nombre);
 
     enviar_paquete(paquete, conexion, logger_kernel);
     eliminar_paquete(paquete);
