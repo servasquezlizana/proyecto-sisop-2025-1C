@@ -127,18 +127,23 @@ void* gestionar_hilo_kernel(void* arg){
     switch (operacion) {
         case CREACION_PROCESO:
             procesar_creacion_proceso(paquete, cliente_kernel1);
+            close(cliente_kernel1);
             break;
         case FINALIZACION_PROCESO:
             procesar_finalizacion_proceso(paquete, cliente_kernel1);
+            close(cliente_kernel1);
             break;
         case SUSPENCION_PROCESO:
             procesar_suspension_proceso(paquete, cliente_kernel1);
+            close(cliente_kernel1);
             break;
         case DES_SUSPENCION_PROCESO:
             procesar_desuspension_proceso(paquete,cliente_kernel1);
+            close(cliente_kernel1);
             break;
         case MEMORY_DUMP:
             dump_memoria();
+            close(cliente_kernel1);
             break;
     }
     }
