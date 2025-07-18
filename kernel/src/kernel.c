@@ -70,6 +70,8 @@ int main(int argc, char *argv[]) {
     enviarHandshake(3, 1, conexion_memoria);
     log_info(logger_kernel, "Conectado exitosamente a Memoria por socket %d", conexion_memoria);
 
+    close(conexion_memoria);
+
     // 5. Inicializar servidores para CPU (Dispatch, Interrupt) e IO
     int server_dispatch = iniciar_servidor(NULL, config_kernel_global.PUERTO_KERNEL_DISPATCH, logger_kernel, "DISPATCH");
     int server_interrupt = iniciar_servidor(NULL, config_kernel_global.PUERTO_KERNEL_INTERRUPT, logger_kernel, "INTERRUPT");

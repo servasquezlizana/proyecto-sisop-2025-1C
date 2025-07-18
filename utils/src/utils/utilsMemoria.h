@@ -113,7 +113,7 @@ config_memoria inicializarConfiguracionMemoria(void);
 int iniciarServidorMemoria(int);
 void handshake_recibidos(int, int);
 void* gestionar_hilo_cpu (void*);
-void* gestionar_hilo_kernel (void*);
+void* gestionar_hilo_kernel ();
 void almacenar_pseudocodigo(int, char*);
 t_paquete_kernel* recibir_paquete_kernel(int);
 t_paquete_CPU* recibir_paquete_cpu(int);
@@ -145,5 +145,6 @@ void recibir_actualizar_memoria(int, t_paquete_CPU*);
 void dump_memoria();
 void procesar_desuspension_proceso(t_paquete_kernel*, int);
 void procesar_suspension_proceso(t_paquete_kernel*, int);
+void* gestion_MultiProcesamiento();
 
 #endif /* UTILSMEMORIA_H_ */

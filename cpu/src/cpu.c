@@ -68,13 +68,13 @@ void iniciar_conexion_modulos()
 {
     pthread_t hilo_dispatch, hilo_interrupt, hilo_memoria;
     
+	pthread_create(&hilo_memoria, NULL, (void*)canal_memoria, NULL);
 	pthread_create(&hilo_dispatch, NULL, (void*)canal_dispatch, NULL);
     pthread_create(&hilo_interrupt, NULL, (void*)canal_interrupt, NULL);
-	pthread_create(&hilo_memoria, NULL, (void*)canal_memoria, NULL);
 	
+    pthread_join(hilo_memoria, NULL);
     pthread_join(hilo_interrupt, NULL);
     pthread_join(hilo_dispatch, NULL);
-    pthread_join(hilo_memoria, NULL);
 }
 
 void canal_dispatch()
@@ -82,7 +82,7 @@ void canal_dispatch()
     fd_conexion_server_dispatch = crear_conexion(ip_kernel, puerto_escucha_dispatch, logger_cpu, "CANAL DISPATCH");
     recibirHandshake(1, 2, fd_conexion_server_dispatch);
     enviarPaqueteKernel(fd_conexion_server_dispatch, NEW_CPU, identificador);
-    recibirOK(fd_conexion_server_dispatch);
+    //recibirOK(fd_conexion_server_dispatch);
 }
 
 void canal_interrupt()
@@ -90,7 +90,7 @@ void canal_interrupt()
     fd_conexion_server_interrupt = crear_conexion(ip_kernel, puerto_escucha_interrupt, logger_cpu, "CANAL INTERRUPT");
     recibirHandshake(1, 5, fd_conexion_server_interrupt);
     enviarPaqueteKernel(fd_conexion_server_interrupt, NEW_CPU, identificador);
-    recibirOK(fd_conexion_server_interrupt);
+    //recibirOK(fd_conexion_server_interrupt);
 }
 
 void canal_memoria()

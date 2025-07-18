@@ -133,15 +133,44 @@ t_paquete_kernel* recibir_paquete_kernel(int cliente_kernel){
 
 
 t_paquete_CPU* recibir_paquete_cpu(int cliente_CPU){
-
-    
-    t_paquete_CPU* paquete = malloc(sizeof(t_paquete_CPU));
+    t_paquete_CPU* paquete = malloc(sizeof(t_paquete_kernel));
     paquete->buffer = malloc(sizeof(t_buffer));
-    
-    recv(cliente_CPU, &paquete->codigo_operacion, sizeof(paquete->codigo_operacion), MSG_WAITALL);
 
-    log_info(logger_memoria, "Funcion recibirpaquete cpu");
+    log_info(logger_memoria, "entro a la funcion recibir paquete kernel");
 
+    if (recv(cliente_CPU, &(paquete->codigo_operacion), sizeof(int), MSG_WAITALL) <= 0) {
+        log_warning(logger_memoria, "Error al recibir código de operación");
+        free(paquete->buffer);
+        free(paquete);
+        return NULL;
+    }
+
+    log_info(logger_memoria, "recibio COD OP: %d", paquete->codigo_operacion);
+
+    if (recv(cliente_CPU, &(paquete->buffer->size), sizeof(uint32_t), MSG_WAITALL) <= 0) {
+        log_warning(logger_memoria, "Error al recibir tamaño del buffer");
+        free(paquete->buffer);
+        free(paquete);
+        return NULL;
+    }
+
+    log_info(logger_memoria, "recibio size paquete: %d", paquete->buffer->size);
+
+    paquete->buffer->stream = malloc(paquete->buffer->size);
+    if (recv(cliente_CPU, paquete->buffer->stream, paquete->buffer->size, MSG_WAITALL) <= 0) {
+        log_warning(logger_memoria, "Error al recibir stream del buffer");
+        free(paquete->buffer->stream);
+        free(paquete->buffer);
+        free(paquete);
+        return NULL;
+    }
+
+    log_info(logger_memoria, "recibio paquete");
+
+    // Envío confirmación al Kernel
+    /*int confirmacion = 1;
+    send(cliente_kernel, &confirmacion, sizeof(confirmacion), 0);
+*/
     return paquete;
 }
 
