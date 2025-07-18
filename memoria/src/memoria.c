@@ -118,22 +118,24 @@ void* gestionar_hilo_kernel(void* arg){
     log_info(logger_memoria, "## Kernel conectado - FD del socket %d", cliente_kernel);
     t_paquete_kernel* paquete; 
     while(1){
+
         int cliente_kernel1 = esperar_cliente(servidor_memoria, logger_memoria);
         paquete = recibir_paquete_kernel(cliente_kernel1);
         t_operaciones_kernel operacion = paquete->codigo_operacion;
         log_info(logger_memoria, "cod op: %d", operacion);
+
     switch (operacion) {
         case CREACION_PROCESO:
-            procesar_creacion_proceso(paquete, cliente_kernel);
+            procesar_creacion_proceso(paquete, cliente_kernel1);
             break;
         case FINALIZACION_PROCESO:
-            procesar_finalizacion_proceso(paquete, cliente_kernel);
+            procesar_finalizacion_proceso(paquete, cliente_kernel1);
             break;
         case SUSPENCION_PROCESO:
-            procesar_suspension_proceso(paquete, cliente_kernel);
+            procesar_suspension_proceso(paquete, cliente_kernel1);
             break;
         case DES_SUSPENCION_PROCESO:
-            procesar_desuspension_proceso(paquete,cliente_kernel);
+            procesar_desuspension_proceso(paquete,cliente_kernel1);
             break;
         case MEMORY_DUMP:
             dump_memoria();
