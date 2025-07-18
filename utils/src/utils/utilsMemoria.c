@@ -457,6 +457,7 @@ void asignar_marcos_a_tabla(t_nivel_tabla* tabla, int paginas_necesarias, int* p
 void inicializar_metricas(int pid) {
     t_metricas_proceso* m = calloc(1, sizeof(t_metricas_proceso)); //Inicializo todo en 0
     char* clave = string_itoa(pid);
+    metricas_por_pid = dictionary_create();
     dictionary_put(metricas_por_pid, clave, m);
     free(clave);
 }
@@ -479,6 +480,8 @@ void inicializar_proceso(int pid, int tamanio, int cliente) {
     // Creo las tablas para el proceso
     int pagina_actual = 0;
     t_nivel_tabla* raiz = crear_tabla_nivel(0, &pagina_actual, paginas_necesarias);
+    tablas_por_proceso = dictionary_create();
+
     pthread_mutex_lock(&tabla_mxt);
     dictionary_put(tablas_por_proceso, string_itoa(pid), raiz);
     pthread_mutex_unlock(&tabla_mxt);
