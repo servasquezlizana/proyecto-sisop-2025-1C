@@ -70,23 +70,27 @@ int iniciarServidorMemoria(int puerto)
 }
 
 
-void handshake_recibidos(int respuesta_recibida, int cliente){
-    int respuesta = 0;
-    int handshake = 3;
-    
-    recv(cliente, &respuesta, sizeof(int), MSG_WAITALL);
+#include <stdbool.h>
 
-    if (respuesta != respuesta_recibida) { // comparo lo recibido con lo esperado
-        handshake = -1; // -1 si hay error
-        send(cliente,&handshake, sizeof(int), 0);
-        close(cliente);
-        perror("Error en el Handshake \n");
-        return;
-        // cerrar el programa
+bool handshake_recibidos(int respuestaEsperada, int respuestaAEnviar, int fd_conexion) {
+    int recibido = 0;
+
+    if (recv(fd_conexion, &recibido, sizeof(int), MSG_WAITALL) <= 0) {
+        log_warning(logger_memoria, "Error recibiendo handshake (fd=%d)", fd_conexion);
+        return false;
     }
 
-    send(cliente,&handshake, sizeof(int), 0);
-    printf("Hanshake finalizado \n");
+    if (recibido != respuestaEsperada) {
+        int error = -1;
+        send(fd_conexion, &error, sizeof(int), 0);
+        log_warning(logger_memoria, "Handshake inválido. Esperado: %d, Recibido: %d", respuestaEsperada, recibido);
+        return false;
+    }
+
+    log_info(logger_memoria, "Handshake =%d", recibido);
+    send(fd_conexion, &respuestaAEnviar, sizeof(int), 0);
+    log_info(logger_memoria, "Handshake exitoso con fd=%d", fd_conexion);
+    return true;
 }
 
 t_paquete_kernel* recibir_paquete_kernel(int cliente_kernel){
