@@ -97,7 +97,9 @@ void canal_interrupt()
 void canal_memoria()
 {   
     fd_conexion_server_memoria = crear_conexion(ip_memoria, puerto_memoria, logger_cpu, "CANAL MEMORIA");
+    enviarHandshake(3, 2, fd_conexion_server_memoria);
     recibirHandshake(3, 2, fd_conexion_server_memoria);
+
     void* aux = (void*)recibirPaqueteMemoria(fd_conexion_server_memoria);
     free(aux);
 }

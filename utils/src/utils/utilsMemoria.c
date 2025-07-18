@@ -80,17 +80,19 @@ bool handshake_recibidos(int respuestaEsperada, int respuestaAEnviar, int fd_con
         return false;
     }
 
-    if (recibido != respuestaEsperada) {
-        int error = -1;
-        send(fd_conexion, &error, sizeof(int), 0);
-        log_warning(logger_memoria, "Handshake inválido. Esperado: %d, Recibido: %d", respuestaEsperada, recibido);
-        return false;
-    }
+    log_info(logger_memoria, "Handshake =%d", recibido);
+    log_info(logger_memoria, "Handshake =%d", respuestaEsperada);
 
+    if (recibido == respuestaEsperada) {
     log_info(logger_memoria, "Handshake =%d", recibido);
     send(fd_conexion, &respuestaAEnviar, sizeof(int), 0);
     log_info(logger_memoria, "Handshake exitoso con fd=%d", fd_conexion);
     return true;
+    }
+    else 
+    return false;
+
+
 }
 
 t_paquete_kernel* recibir_paquete_kernel(int cliente_kernel){
