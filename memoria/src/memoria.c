@@ -136,8 +136,9 @@ void* gestionar_hilo_kernel(void* arg){
         free(paquete->buffer->stream);
         free(paquete->buffer);
         free(paquete);
-        close(cliente_kernel);
-    }
+    close(cliente_fd); // Conexión efímera
+    return NULL;
+}
 
     return NULL;
 }
