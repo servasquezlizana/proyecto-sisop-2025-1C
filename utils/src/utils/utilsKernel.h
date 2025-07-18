@@ -93,10 +93,11 @@ extern pthread_mutex_t mutex_cola_blocked;
 extern pthread_mutex_t mutex_cola_suspended_ready;
 extern pthread_mutex_t mutex_cola_suspended_blocked;
 extern pthread_mutex_t mutex_cola_exit;
+extern pthread_mutex_t mutex_pid;
+
 
 // Semaforo para avisar al planificador de largo plazo
 extern sem_t sem_procesos_en_new_o_suspended_ready;
-
 extern sem_t sem_procesos_en_ready;
 
 //Semaforo mediano plazo
@@ -106,7 +107,8 @@ extern sem_t sem_procesos_en_blocked;
 extern int cliente_cpu_dispatch;
 extern int cliente_io_global;
 extern int cliente_cpu_interrupt;
-extern int conexion_memoria;
+
+extern int contador_pid;
 
 
 void iniciar_parametros_globales();

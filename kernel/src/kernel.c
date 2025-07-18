@@ -4,6 +4,8 @@
 
 // Variables Globales
 
+int contador_pid = 0;
+
 // Logger y configuración
 t_log* logger_kernel;
 t_config* config;
@@ -31,13 +33,14 @@ pthread_mutex_t mutex_cola_exec = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutex_cola_blocked = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutex_cola_suspended_blocked = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutex_cola_exit = PTHREAD_MUTEX_INITIALIZER;
+pthread_mutex_t mutex_pid = PTHREAD_MUTEX_INITIALIZER;
+
 
 // Conexiones a módulos externos
 
 int cliente_cpu_dispatch = -1;   // Socket para CPU Dispatch
 int cliente_cpu_interrupt = -1;  // Socket para CPU Interrupt
 int cliente_io_global = -1;      // Socket para IO
-int conexion_memoria = -1;       // Socket para Memoria
 
 // Función principal del Kernel
 
@@ -58,19 +61,6 @@ int main(int argc, char *argv[]) {
     // 2. Inicializar logger
     t_log_level log_level = log_level_from_string(config_kernel_global.LOG_LEVEL);
     logger_kernel = log_create("kernel.log", "KERNEL", 1, log_level);
-
-    // 3. Conexión cliente a Memoria
-    conexion_memoria = crear_conexion(config_kernel_global.IP_MEMORIA, config_kernel_global.PUERTO_MEMORIA, logger_kernel, "memoria");
-    if (conexion_memoria == -1) {
-        log_error(logger_kernel, "Error al conectar con Memoria");
-        return 1;
-    }
-
-    // 4. Handshake con Memoria
-    enviarHandshake(3, 1, conexion_memoria);
-    log_info(logger_kernel, "Conectado exitosamente a Memoria por socket %d", conexion_memoria);
-
-    close(conexion_memoria);
 
     // 5. Inicializar servidores para CPU (Dispatch, Interrupt) e IO
     int server_dispatch = iniciar_servidor(NULL, config_kernel_global.PUERTO_KERNEL_DISPATCH, logger_kernel, "DISPATCH");
@@ -125,7 +115,6 @@ int main(int argc, char *argv[]) {
 
     log_info(logger_kernel, "Finalizando Kernel");
     log_destroy(logger_kernel);
-    close(conexion_memoria);
     close(server_dispatch);
     close(server_interrupt);
     close(server_io);
