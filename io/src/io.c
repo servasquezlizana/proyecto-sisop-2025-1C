@@ -30,10 +30,8 @@ void iniciar_conexion_kernel()
 void canal_kernel()
 {
     fd_conexion_server_kernel = crear_conexion(ip_kernel, puerto_kernel, logger_io, "KERNEL");
-    enviarHandshake(1, 4, fd_conexion_server_kernel);
+    recibirHandshake(1, 4, fd_conexion_server_kernel);
     enviar_mensaje(nombre, fd_conexion_server_kernel, logger_io);
-    //enviar_mensaje("IO_PIOLA", fd_conexion_server_kernel, logger_io);
-
 }
 
 void peticion_kernel()
