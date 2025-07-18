@@ -169,6 +169,7 @@ void mover_proceso(t_list* origen, t_list* destino, pcb* proceso, estado_proceso
 // Consulta a memoria si hay espacio disponible para el proceso
 bool memoria_disponible(int pid, int tamanio) {
    int conexion = crear_conexion(config_kernel_global.IP_MEMORIA, config_kernel_global.PUERTO_MEMORIA, logger_kernel, "memoria");
+   enviarHandshake(3, 1, conexion);
    if (conexion < 0){
        log_error(logger_kernel, "No se pudo conectar con memoria para consultar espacio disponible..");
        return false;
@@ -650,6 +651,7 @@ void bloquear_por_io(pcb* p, char* dispositivo, int tiempo) {
 // Realiza un dump de memoria para el proceso
 bool dump_memoria(int pid) {
     int socket_memoria = crear_conexion(config_kernel_global.IP_MEMORIA, config_kernel_global.PUERTO_MEMORIA, logger_kernel, NULL);
+    enviarHandshake(3, 1, socket_memoria);
     if (socket_memoria == -1) return false;
     int cod_op = MEMORY_DUMP;
     send(socket_memoria, &cod_op, sizeof(int), 0);
@@ -685,6 +687,9 @@ void crear_nuevo_proceso(char* archivo, int tamanio) {
 
 bool enviar_proceso_a_memoria(int pid, int tamanio, char* path_archivo) {
     int conexion = crear_conexion(config_kernel_global.IP_MEMORIA, config_kernel_global.PUERTO_MEMORIA, logger_kernel, "memoria");
+    enviarHandshake(3, 1, conexion);
+
+
     log_info(logger_kernel, "Conectado exitosamente a Memoria por socket %d", conexion);
     if (conexion < 0) {
         log_error(logger_kernel, "No se pudo conectar a Memoria para crear proceso.");

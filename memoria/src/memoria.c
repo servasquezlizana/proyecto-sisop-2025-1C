@@ -3,13 +3,89 @@
 #include <stdint.h>
 
 // Variables globales
-
 t_dictionary* pseudocodigo;
 t_log* logger_memoria;
 pthread_mutex_t pseudocodigo_mtx;
 void* memoria_principal;
 config_memoria config_data_memoria;
 
+void* gestionar_hilo_cpu(void* arg) {
+    int cliente_CPU = *(int*)arg;
+    free(arg);
+
+    log_info(logger_memoria, "Conectado CPU - FD: %d", cliente_CPU);
+
+    while (1) {
+        t_paquete_CPU* paquete = recibir_paquete_cpu(cliente_CPU);
+        if (!paquete) break;
+
+        t_operaciones_cpu operacion = paquete->codigo_operacion;
+
+        switch (operacion) {
+            case P_INSTRUCCION:
+                enviar_instruccion(cliente_CPU, paquete, logger_memoria); break;
+            case TAM_PAGS:
+                enviar_configuracion_a_cpu(cliente_CPU); break;
+            case R_MEM:
+                recibir_lectura_memoria(cliente_CPU, paquete); break;
+            case W_MEM:
+                recibir_escritura_memoria(cliente_CPU, paquete); break;
+            case PAG_COMPLETA:
+                recibir_pagina_completa(cliente_CPU, paquete); break;
+            case PAGINA:
+                recibir_pagina(cliente_CPU, paquete); break;
+            case MARCO:
+                recibir_marco(cliente_CPU, paquete); break;
+            case ACTUALIZAR_MEM:
+                recibir_actualizar_memoria(cliente_CPU, paquete); break;
+        }
+
+        free(paquete->buffer->stream);
+        free(paquete->buffer);
+        free(paquete);
+    }
+
+    log_warning(logger_memoria, "CPU desconectado (FD=%d)", cliente_CPU);
+    close(cliente_CPU);
+    return NULL;
+}
+
+void* gestionar_hilo_kernel(void* arg) {
+    int cliente_fd = *(int*)arg;
+    free(arg);
+
+    log_info(logger_memoria, "Kernel conectado (FD=%d)", cliente_fd);
+
+    t_paquete_kernel* paquete = recibir_paquete_kernel(cliente_fd);
+    if (!paquete) {
+        log_warning(logger_memoria, "Error recibiendo paquete del Kernel (fd=%d)", cliente_fd);
+        close(cliente_fd);
+        return NULL;
+    }
+
+    t_operaciones_kernel operacion = paquete->codigo_operacion;
+
+    switch (operacion) {
+        case CREACION_PROCESO:
+            procesar_creacion_proceso(paquete, cliente_fd); break;
+        case FINALIZACION_PROCESO:
+            procesar_finalizacion_proceso(paquete, cliente_fd); break;
+        case SUSPENCION_PROCESO:
+            procesar_suspension_proceso(paquete, cliente_fd); break;
+        case DES_SUSPENCION_PROCESO:
+            procesar_desuspension_proceso(paquete, cliente_fd); break;
+        case MEMORY_DUMP:
+            dump_memoria(); break;
+        default:
+            log_warning(logger_memoria, "Código de operación desconocido: %d", operacion); break;
+    }
+
+    free(paquete->buffer->stream);
+    free(paquete->buffer);
+    free(paquete);
+    close(cliente_fd); // Conexión efímera
+    return NULL;
+}
 
 int main() {
     config_data_memoria = inicializarConfiguracionMemoria();

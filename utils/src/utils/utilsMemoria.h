@@ -111,7 +111,7 @@ extern pthread_mutex_t metricas_mtx;
 
 config_memoria inicializarConfiguracionMemoria(void);
 int iniciarServidorMemoria(int);
-void handshake_recibidos(int, int);
+bool handshake_recibidos(int, int, int);
 void* gestionar_hilo_cpu (void*);
 void* gestionar_hilo_kernel ();
 void almacenar_pseudocodigo(int, char*);
