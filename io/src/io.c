@@ -42,6 +42,9 @@ void peticion_kernel()
     valoresSerializados->buffer = malloc(sizeof(t_buffer));
 
     recv(fd_conexion_server_kernel, &(valoresSerializados->codigo_operacion), sizeof(int), MSG_WAITALL);
+
+    valoresSerializados->buffer->stream = malloc(valoresSerializados->buffer->size);
+
     recv(fd_conexion_server_kernel, &(valoresSerializados->buffer->size), sizeof(uint32_t), MSG_WAITALL);
 
     void* streamAux = valoresSerializados->buffer->stream;
