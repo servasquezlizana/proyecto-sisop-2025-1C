@@ -119,7 +119,7 @@ void* gestionar_hilo_kernel(void* arg){
     t_paquete_kernel* paquete; 
     while(1){
         int cliente_kernel1 = esperar_cliente(servidor_memoria, logger_memoria);
-        paquete = recibir_paquete_kernel(cliente_kernel);
+        paquete = recibir_paquete_kernel(cliente_kernel1);
         t_operaciones_kernel operacion = paquete->codigo_operacion;
         log_info(logger_memoria, "cod op: %d", operacion);
     switch (operacion) {
