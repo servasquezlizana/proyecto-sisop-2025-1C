@@ -424,78 +424,91 @@ void* planificador_mediano_plazo(void* arg) {
 // Handler de DISPATCH (CPU): recibe syscalls y operaciones de la CPU
 void* atender_dispatch(void* ptr_socket) {
     int server_dispatch = *(int*)ptr_socket;
-    cliente_cpu_dispatch = esperar_cliente(server_dispatch, logger_kernel);
-
-    // Handshake: espera 2, responde 1 (CPU envía 2, Kernel responde 1)
-    enviarHandshake(2, 1, cliente_cpu_dispatch);
-    log_info(logger_kernel, "Handshake exitoso con CPU DISPATCH (socket %d)", cliente_cpu_dispatch);
-
-    t_paquete* valoresSerializados = malloc(sizeof(t_paquete));
-    valoresSerializados->buffer = malloc(sizeof(t_buffer));
-        
-    // Recibimos el codigo de operacion
-    int bytesRecibidos = recv(cliente_cpu_dispatch, &(valoresSerializados->codigo_operacion), sizeof(int), MSG_WAITALL);
-    if (bytesRecibidos <= 0)
-    {
-        // El otro lado cerró la conexión o hubo un error
-        log_info(logger_kernel,"La conexión fue cerrada por kernel o hubo un error.");
-        free(valoresSerializados->buffer);
-        free(valoresSerializados);
-        return NULL;
-    }
-
-    // Recibir el tamaño del buffer
-    if (recv(cliente_cpu_dispatch, &(valoresSerializados->buffer->size), sizeof(uint32_t), MSG_WAITALL) <= 0) {
-        log_error(logger_kernel, "Error al recibir tamaño del buffer size");
-        free(valoresSerializados->buffer);
-        free(valoresSerializados);
-        return NULL;
-    }
-
-    valoresSerializados->buffer->stream = malloc(valoresSerializados->buffer->size);
-
-    if (recv(cliente_cpu_dispatch, valoresSerializados->buffer->stream, valoresSerializados->buffer->size, MSG_WAITALL) <= 0) {
-        log_error(logger_kernel, "Error al recibir el contenido del buffer stream");
-        free(valoresSerializados->buffer);
-        free(valoresSerializados);
-        return NULL;
-    }
-
-    void* streamAux = valoresSerializados->buffer->stream;
 
     while (1) {
-        
-        switch (valoresSerializados->codigo_operacion) {
-            case SYSCALL: 
-                int pid, linea_length = 0;
-                
-                memcpy(&pid, streamAux, sizeof(int));
-                streamAux += sizeof(int);
-                memcpy(&linea_length, streamAux, sizeof(int));
-                streamAux += sizeof(int);
-                char* linea = malloc(linea_length);
-                memcpy(linea, streamAux, linea_length);
+        int socket_cpu = esperar_cliente(server_dispatch, logger_kernel);
+        if (socket_cpu == -1) {
+            log_error(logger_kernel, "Fallo al aceptar conexión DISPATCH");
+            continue;
+        }
 
-                pcb* p = buscar_y_remover_de_exec(pid);
+        enviarHandshake(2, 1, socket_cpu);
+        log_info(logger_kernel, "Handshake exitoso con CPU DISPATCH (socket %d)", socket_cpu);
+
+        t_paquete* paquete = malloc(sizeof(t_paquete));
+        paquete->buffer = malloc(sizeof(t_buffer));
+        paquete->buffer->stream = NULL;
+
+        while (1) {
+            // Recibir código de operación
+            if (recv(socket_cpu, &(paquete->codigo_operacion), sizeof(int), MSG_WAITALL) <= 0)
+                break;
+
+            // Recibir tamaño del buffer
+            if (recv(socket_cpu, &(paquete->buffer->size), sizeof(uint32_t), MSG_WAITALL) <= 0)
+                break;
+
+            // Liberar anterior si existe
+            if (paquete->buffer->stream != NULL)
+                free(paquete->buffer->stream);
+
+            paquete->buffer->stream = malloc(paquete->buffer->size);
+            if (recv(socket_cpu, paquete->buffer->stream, paquete->buffer->size, MSG_WAITALL) <= 0)
+                break;
+
+            void* streamAux = paquete->buffer->stream;
+
+            switch (paquete->codigo_operacion) {
+
+                case NEW_CPU: {
+                    int id_cpu_length = 0;
+                    memcpy(&id_cpu_length, streamAux, sizeof(int));
+                    streamAux += sizeof(int);
+
+                    char* id_cpu = malloc(id_cpu_length + 1);
+                    memcpy(id_cpu, streamAux, id_cpu_length);
+                    id_cpu[id_cpu_length] = '\0';
+
+                    log_info(logger_kernel, "NEW_CPU recibido: id_cpu=%s (socket %d)", id_cpu, socket_cpu);
+                    free(id_cpu);
+                    break;
+                }
+
+                case SYSCALL: {
+                    int pid, linea_length;
+                    memcpy(&pid, streamAux, sizeof(int));
+                    streamAux += sizeof(int);
+
+                    memcpy(&linea_length, streamAux, sizeof(int));
+                    streamAux += sizeof(int);
+
+                    char* linea = malloc(linea_length + 1);
+                    memcpy(linea, streamAux, linea_length);
+                    linea[linea_length] = '\0';
+
+                    pcb* p = buscar_y_remover_de_exec(pid);
                     if (!p) {
                         log_error(logger_kernel, "No se encontró el PCB en EXEC para PID %d", pid);
+                        free(linea);
                         break;
                     }
 
-                log_info(logger_kernel, "## (%d) - Solicitó syscall", pid);
+                    log_info(logger_kernel, "## (%d) - Solicitó syscall", pid);
 
-                //char* instruccion = obtener_instruccion(p, linea);
-                char** partes = string_split(linea, " ");
+                    char** partes = string_split(linea, " ");
+
                     if (strcmp(partes[0], "IO") == 0) {
                         char* dispositivo = partes[1];
                         int tiempo = atoi(partes[2]);
-                            if (!existe_io(dispositivo)) {
-                                log_error(logger_kernel, "## (%d) - Dispositivo IO '%s' no existe. Proceso finalizado.", pid, dispositivo);
-                                cambiar_estado(p, EXIT);
-                                list_add(cola_exit, p);
-                            } else {
-                                bloquear_por_io(p, dispositivo, tiempo);
-                            }
+
+                        if (!existe_io(dispositivo)) {
+                            log_error(logger_kernel, "## (%d) - Dispositivo IO '%s' no existe. Proceso finalizado.", pid, dispositivo);
+                            cambiar_estado(p, EXIT);
+                            list_add(cola_exit, p);
+                        } else {
+                            bloquear_por_io(p, dispositivo, tiempo);
+                        }
+
                     } else if (strcmp(partes[0], "DUMP_MEMORY") == 0) {
                         if (!dump_memoria(p->pid)) {
                             log_error(logger_kernel, "## (%d) - Dump falló. Proceso finalizado.", pid);
@@ -508,36 +521,40 @@ void* atender_dispatch(void* ptr_socket) {
                             pthread_mutex_unlock(&mutex_cola_ready);
                             sem_post(&sem_procesos_en_ready);
                         }
+
                     } else if (strcmp(partes[0], "EXIT") == 0) {
                         cambiar_estado(p, EXIT);
                         list_add(cola_exit, p);
                         imprimir_metricas(p);
+
                     } else if (strcmp(partes[0], "INIT_PROC") == 0) {
                         char* archivo = partes[1];
                         int tamanio = atoi(partes[2]);
                         crear_nuevo_proceso(archivo, tamanio);
+
                         pthread_mutex_lock(&mutex_cola_exec);
                         list_add(cola_exec, p);
                         pthread_mutex_unlock(&mutex_cola_exec);
                     }
-                string_array_destroy(partes);
-                //free(instruccion);
-                break;
-            
-            case NEW_CPU:                 
-                int id_cpu_length = 0;
-                memcpy(&id_cpu_length, streamAux, sizeof(int));
-                streamAux += sizeof(int);
-                char* id_cpu = malloc(id_cpu_length);
-                memcpy(id_cpu, streamAux, id_cpu_length);
-                log_info(logger_kernel, "NEW_CPU recibido: id_cpu=%d", atoi(id_cpu));
-                break;
 
-            default:
-                log_warning(logger_kernel, "Código de operación desconocido en DISPATCH: %d", valoresSerializados->codigo_operacion);
-                break;
+                    string_array_destroy(partes);
+                    free(linea);
+                    break;
+                }
+
+                default:
+                    log_warning(logger_kernel, "Código de operación desconocido en DISPATCH: %d", paquete->codigo_operacion);
+                    break;
+            }
         }
+
+        log_info(logger_kernel, "CPU en socket %d se desconectó.", socket_cpu);
+        close(socket_cpu);
+        free(paquete->buffer->stream);
+        free(paquete->buffer);
+        free(paquete);
     }
+
     return NULL;
 }
 
@@ -664,8 +681,12 @@ bool dump_memoria(int pid) {
 
 // Crea un nuevo proceso y lo agrega a la cola NEW
 void crear_nuevo_proceso(char* archivo, int tamanio) {
-    static int siguiente_pid = 0;
-    int pid = siguiente_pid++;
+    int pid;
+
+    // Generar PID único con protección de concurrencia
+    pthread_mutex_lock(&mutex_pid);
+    pid = contador_pid++;
+    pthread_mutex_unlock(&mutex_pid);
 
     enviar_proceso_a_memoria(pid, tamanio, archivo);
     if (!enviar_proceso_a_memoria(pid, tamanio, archivo)) {
