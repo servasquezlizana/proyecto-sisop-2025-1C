@@ -547,8 +547,6 @@ void* atender_dispatch(void* ptr_socket) {
                     break;
             }
         }
-<<<<<<< HEAD
-=======
 
         log_info(logger_kernel, "CPU en socket %d se desconectó.", socket_cpu);
         close(socket_cpu);
@@ -557,7 +555,6 @@ void* atender_dispatch(void* ptr_socket) {
         free(paquete);
     }
 
->>>>>>> 92593cd52e4785e3d7b7a277ee062c64accd0da1
     return NULL;
 }
 
