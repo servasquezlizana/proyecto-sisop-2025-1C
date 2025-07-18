@@ -49,77 +49,72 @@ void* gestionar_hilo_cpu(void* arg) {
     return NULL;
 }
 
-void* gestionar_hilo_kernel(void* arg) {
-    int cliente_fd = *(int*)arg;
-    free(arg);
+void* gestionar_hilo_kernel() {
+    int servidor_memoria_Kernel = iniciarServidorMemoria(config_data_memoria.PUERTO_ESCUCHA);
+    log_info(logger_memoria, "Servidor %d de Memoria escuchando en puerto %d", servidor_memoria_Kernel, config_data_memoria.PUERTO_ESCUCHA);
+    int cliente_kernel = esperar_cliente(servidor_memoria_Kernel, logger_memoria);
+    log_info(logger_memoria, "Kernel conectado (FD=%d)", cliente_kernel);
+    recibirHandshake(1, 3, cliente_kernel); 
+    close(cliente_kernel); // Conexión efímera
 
-    log_info(logger_memoria, "Kernel conectado (FD=%d)", cliente_fd);
+    while (1)
+    {
+        cliente_kernel = esperar_cliente(servidor_memoria_Kernel, logger_memoria);
+        t_paquete_kernel* paquete = recibir_paquete_kernel(cliente_kernel);
+        
+        if (!paquete) {
+            log_warning(logger_memoria, "Error recibiendo paquete del Kernel (fd=%d)", cliente_kernel);
+            close(cliente_kernel);
+            return NULL;
+        }
 
-    t_paquete_kernel* paquete = recibir_paquete_kernel(cliente_fd);
-    if (!paquete) {
-        log_warning(logger_memoria, "Error recibiendo paquete del Kernel (fd=%d)", cliente_fd);
-        close(cliente_fd);
-        return NULL;
+        t_operaciones_kernel operacion = paquete->codigo_operacion;
+
+        switch (operacion) {
+            case CREACION_PROCESO:
+                procesar_creacion_proceso(paquete, cliente_kernel); break;
+            case FINALIZACION_PROCESO:
+                procesar_finalizacion_proceso(paquete, cliente_kernel); break;
+            case SUSPENCION_PROCESO:
+                procesar_suspension_proceso(paquete, cliente_kernel); break;
+            case DES_SUSPENCION_PROCESO:
+                procesar_desuspension_proceso(paquete, cliente_kernel); break;
+            case MEMORY_DUMP:
+                dump_memoria(); break;
+            default:
+                log_warning(logger_memoria, "Código de operación desconocido: %d", operacion); break;
+        }
+    
+        free(paquete->buffer->stream);
+        free(paquete->buffer);
+        free(paquete);
+        close(cliente_kernel); // Conexión efímera
     }
-
-    t_operaciones_kernel operacion = paquete->codigo_operacion;
-
-    switch (operacion) {
-        case CREACION_PROCESO:
-            procesar_creacion_proceso(paquete, cliente_fd); break;
-        case FINALIZACION_PROCESO:
-            procesar_finalizacion_proceso(paquete, cliente_fd); break;
-        case SUSPENCION_PROCESO:
-            procesar_suspension_proceso(paquete, cliente_fd); break;
-        case DES_SUSPENCION_PROCESO:
-            procesar_desuspension_proceso(paquete, cliente_fd); break;
-        case MEMORY_DUMP:
-            dump_memoria(); break;
-        default:
-            log_warning(logger_memoria, "Código de operación desconocido: %d", operacion); break;
-    }
-
-    free(paquete->buffer->stream);
-    free(paquete->buffer);
-    free(paquete);
-    close(cliente_fd); // Conexión efímera
+    close(servidor_memoria_Kernel);
     return NULL;
 }
 
+void iniciar_conexiones()
+{
+    pthread_t hilo_kernel;
+    pthread_create(&hilo_kernel, NULL, gestionar_hilo_kernel, NULL);
+    
+    sleep(3);
 
-void* atender_conexion_entrante(void* arg) {
-    int cliente_fd = *(int*)arg;
-    int* fd = malloc(sizeof(int));
-    *fd = cliente_fd;
-    free(arg);
-
-    int id_modulo;
-    // El cliente (Kernel o CPU) debe enviar su ID justo después de conectar.
-    recv(cliente_fd, &id_modulo, sizeof(int), MSG_WAITALL);
-
-    if (id_modulo == 1 ){ // ID_KERNEL es 1
-        log_info(logger_memoria, "Cliente identificado como KERNEL (FD: %d).", cliente_fd);
-        // Aquí podrías lanzar gestionar_hilo_kernel pasándole el socket
-        // OJO: Kernel es una sola conexión, así que quizás no necesite un hilo separado
-        pthread_t hilo_kernel;
-        pthread_create(&hilo_kernel, NULL, gestionar_hilo_kernel, (void*)fd);
-        pthread_detach(hilo_kernel);    
-
-    } else if (id_modulo == 2) { // ID_CPU es 2
-        log_info(logger_memoria, "Cliente identificado como CPU (FD: %d).", cliente_fd);
-        // Lanzamos el hilo para esta CPU
+    int servidor_memoria_cpu = iniciarServidorMemoria(config_data_memoria.PUERTO_ESCUCHA);
+    log_info(logger_memoria, "Servidor %d de Memoria escuchando en puerto %d", servidor_memoria_cpu, config_data_memoria.PUERTO_ESCUCHA);
+    int cliente_cpu = esperar_cliente(servidor_memoria_cpu, logger_memoria);
+    log_info(logger_memoria, "Kernel conectado (FD=%d)", cliente_cpu);
+    enviarHandshake(2, 3, cliente_cpu); 
+    while (1) {
+        int cliente_cpu = esperar_cliente(servidor_memoria_cpu, logger_memoria);
         pthread_t hilo_cpu;
-        pthread_create(&hilo_cpu, NULL, gestionar_hilo_cpu, (void*)(intptr_t)fd);
+        pthread_create(&hilo_cpu, NULL, gestionar_hilo_cpu, (void*)&cliente_cpu);
         pthread_detach(hilo_cpu);
-
-    } else {
-        log_error(logger_memoria, "Cliente desconocido (ID: %d). Cerrando conexión.", id_modulo);
-        close(cliente_fd);
     }
-    return NULL;
+    pthread_join(hilo_kernel, NULL);
+    close(servidor_memoria_cpu);
 }
-
-
 
 int main() {
     config_data_memoria = inicializarConfiguracionMemoria();
@@ -127,29 +122,22 @@ int main() {
     t_log_level log_level = log_level_from_string(config_data_memoria.LOG_LEVEL);
     logger_memoria = log_create("memoria.log", "memoria", 1, log_level);
 
+    //Primero trabajemos las conexiones
+    pthread_t hilo_conexiones;
+    pthread_create(&hilo_conexiones, NULL,(void*)iniciar_conexiones, NULL);
+    pthread_join(hilo_conexiones, NULL);
+
     inicializar_estructuras_memoria();
     memoria_principal = malloc(config_data_memoria.TAM_MEMORIA);
 
     FILE* archivo_swap = fopen(config_data_memoria.PATH_SWAPFILE, "ab+");
     log_info(logger_memoria, "swapfile.bin verificado o creado correctamente");
 
-    int servidor_memoria = iniciarServidorMemoria(config_data_memoria.PUERTO_ESCUCHA);
-    log_info(logger_memoria, "Servidor de Memoria escuchando en puerto %d", config_data_memoria.PUERTO_ESCUCHA);
-
     pseudocodigo = dictionary_create();
     pthread_mutex_init(&pseudocodigo_mtx, NULL);
 
-    while (1) {
-        int* cliente_fd = malloc(sizeof(int));
-        *cliente_fd = esperar_cliente(servidor_memoria, logger_memoria);
-        pthread_t hilo_atencion;
-        pthread_create(&hilo_atencion, NULL, atender_conexion_entrante, cliente_fd);
-        pthread_detach(hilo_atencion);
-    }
-
     log_destroy(logger_memoria);
     free(memoria_principal);
-    close(servidor_memoria);
     fclose(archivo_swap);
     return 0;
 }

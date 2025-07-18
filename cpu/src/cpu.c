@@ -68,13 +68,14 @@ void iniciar_conexion_modulos()
 {
     pthread_t hilo_dispatch, hilo_interrupt, hilo_memoria;
     
-	pthread_create(&hilo_memoria, NULL, (void*)canal_memoria, NULL);
 	pthread_create(&hilo_dispatch, NULL, (void*)canal_dispatch, NULL);
     pthread_create(&hilo_interrupt, NULL, (void*)canal_interrupt, NULL);
-	
-    pthread_join(hilo_memoria, NULL);
     pthread_join(hilo_interrupt, NULL);
     pthread_join(hilo_dispatch, NULL);
+
+	pthread_create(&hilo_memoria, NULL, (void*)canal_memoria, NULL);
+    pthread_join(hilo_memoria, NULL);
+
 }
 
 void canal_dispatch()
@@ -96,7 +97,7 @@ void canal_interrupt()
 void canal_memoria()
 {   
     fd_conexion_server_memoria = crear_conexion(ip_memoria, puerto_memoria, logger_cpu, "CANAL MEMORIA");
-    enviarHandshake(3, 2, fd_conexion_server_memoria);
+    recibirHandshake(3, 2, fd_conexion_server_memoria);
     void* aux = (void*)recibirPaqueteMemoria(fd_conexion_server_memoria);
     free(aux);
 }
