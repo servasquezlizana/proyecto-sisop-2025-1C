@@ -10,7 +10,6 @@ config_memoria config_data_memoria;
 
 void* gestionar_hilo_cpu(void* arg) {
     int cliente_CPU = *(int*)arg;
-    free(arg);
 
     log_info(logger_memoria, "Conectado CPU - FD: %d", cliente_CPU);
 
@@ -51,7 +50,6 @@ void* gestionar_hilo_cpu(void* arg) {
 
 void* gestionar_hilo_kernel(void* arg) {
     int cliente_fd = *(int*)arg;
-    free(arg);
 
     log_info(logger_memoria, "Kernel conectado (FD=%d)", cliente_fd);
 
@@ -119,18 +117,14 @@ int main() {
         log_info(logger_memoria, "Handshake recibido = %d", recibido);
 
         if (recibido == 1) { // Kernel
-            int* fd_kernel = malloc(sizeof(int));
-            *fd_kernel = cliente;
             pthread_t hilo_kernel;
-            pthread_create(&hilo_kernel, NULL, gestionar_hilo_kernel, fd_kernel);
+            pthread_create(&hilo_kernel, NULL, gestionar_hilo_kernel, &cliente);
             pthread_detach(hilo_kernel);
             continue;
         }
         else if (recibido == 2) { // CPU
-            int* fd_cpu = malloc(sizeof(int));
-            *fd_cpu = cliente;
             pthread_t hilo_cpu;
-            pthread_create(&hilo_cpu, NULL, gestionar_hilo_cpu, fd_cpu);
+            pthread_create(&hilo_cpu, NULL, gestionar_hilo_cpu, &cliente);
             pthread_detach(hilo_cpu);
             continue;
         }
@@ -139,7 +133,7 @@ int main() {
             close(cliente);
             continue;
         }
-        
+
 
 
     }

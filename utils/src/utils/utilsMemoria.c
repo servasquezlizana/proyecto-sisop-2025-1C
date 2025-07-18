@@ -98,7 +98,7 @@ bool handshake_recibidos(int respuestaEsperada, int respuestaAEnviar, int fd_con
 t_paquete_kernel* recibir_paquete_kernel(int cliente_kernel){
     t_paquete_kernel* paquete = malloc(sizeof(t_paquete_kernel));
     paquete->buffer = malloc(sizeof(t_buffer));
-
+    
     log_info(logger_memoria, "entro a la funcion recibir paquete kernel");
 
     if (recv(cliente_kernel, &(paquete->codigo_operacion), sizeof(int), MSG_WAITALL) <= 0) {
@@ -142,7 +142,7 @@ t_paquete_CPU* recibir_paquete_cpu(int cliente_CPU){
     t_paquete_CPU* paquete = malloc(sizeof(t_paquete_kernel));
     paquete->buffer = malloc(sizeof(t_buffer));
 
-    log_info(logger_memoria, "entro a la funcion recibir paquete kernel");
+    log_info(logger_memoria, "entro a la funcion recibir paquete CPU");
 
     if (recv(cliente_CPU, &(paquete->codigo_operacion), sizeof(int), MSG_WAITALL) <= 0) {
         log_warning(logger_memoria, "Error al recibir código de operación");
