@@ -462,8 +462,6 @@ void* atender_dispatch(void* ptr_socket) {
     }
 
     void* streamAux = valoresSerializados->buffer->stream;
-
-    while (1) {
         
         switch (valoresSerializados->codigo_operacion) {
             case SYSCALL: 
@@ -537,7 +535,6 @@ void* atender_dispatch(void* ptr_socket) {
                 log_warning(logger_kernel, "Código de operación desconocido en DISPATCH: %d", valoresSerializados->codigo_operacion);
                 break;
         }
-    }
     return NULL;
 }
 

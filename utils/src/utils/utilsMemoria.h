@@ -113,7 +113,7 @@ config_memoria inicializarConfiguracionMemoria(void);
 int iniciarServidorMemoria(int);
 bool handshake_recibidos(int, int, int);
 void* gestionar_hilo_cpu (void*);
-void* gestionar_hilo_kernel ();
+void* gestionar_hilo_kernel(void*);
 void almacenar_pseudocodigo(int, char*);
 t_paquete_kernel* recibir_paquete_kernel(int);
 t_paquete_CPU* recibir_paquete_cpu(int);

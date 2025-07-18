@@ -86,6 +86,41 @@ void* gestionar_hilo_kernel(void* arg) {
     return NULL;
 }
 
+
+void* atender_conexion_entrante(void* arg) {
+    int cliente_fd = *(int*)arg;
+    int* fd = malloc(sizeof(int));
+    *fd = cliente_fd;
+    free(arg);
+
+    int id_modulo;
+    // El cliente (Kernel o CPU) debe enviar su ID justo después de conectar.
+    recv(cliente_fd, &id_modulo, sizeof(int), MSG_WAITALL);
+
+    if (id_modulo == 1 ){ // ID_KERNEL es 1
+        log_info(logger_memoria, "Cliente identificado como KERNEL (FD: %d).", cliente_fd);
+        // Aquí podrías lanzar gestionar_hilo_kernel pasándole el socket
+        // OJO: Kernel es una sola conexión, así que quizás no necesite un hilo separado
+        pthread_t hilo_kernel;
+        pthread_create(&hilo_kernel, NULL, gestionar_hilo_kernel, (void*)fd);
+        pthread_detach(hilo_kernel);    
+
+    } else if (id_modulo == 2) { // ID_CPU es 2
+        log_info(logger_memoria, "Cliente identificado como CPU (FD: %d).", cliente_fd);
+        // Lanzamos el hilo para esta CPU
+        pthread_t hilo_cpu;
+        pthread_create(&hilo_cpu, NULL, gestionar_hilo_cpu, (void*)(intptr_t)fd);
+        pthread_detach(hilo_cpu);
+
+    } else {
+        log_error(logger_memoria, "Cliente desconocido (ID: %d). Cerrando conexión.", id_modulo);
+        close(cliente_fd);
+    }
+    return NULL;
+}
+
+
+
 int main() {
     config_data_memoria = inicializarConfiguracionMemoria();
 
@@ -105,30 +140,11 @@ int main() {
     pthread_mutex_init(&pseudocodigo_mtx, NULL);
 
     while (1) {
-        int cliente = esperar_cliente(servidor_memoria, logger_memoria);
-        if (cliente < 0) continue;
-
-        // Handshake para distinguir módulo
-        if (handshake_recibidos(1, 3, cliente)) { // Kernel
-            int* fd_kernel = malloc(sizeof(int));
-            *fd_kernel = cliente;
-            pthread_t hilo_kernel;
-            pthread_create(&hilo_kernel, NULL, gestionar_hilo_kernel, fd_kernel);
-            pthread_detach(hilo_kernel);
-            continue;
-        }
-
-        if (handshake_recibidos(2, 3, cliente)) { // CPU
-            int* fd_cpu = malloc(sizeof(int));
-            *fd_cpu = cliente;
-            pthread_t hilo_cpu;
-            pthread_create(&hilo_cpu, NULL, gestionar_hilo_cpu, fd_cpu);
-            pthread_detach(hilo_cpu);
-            continue;
-        }
-
-        log_warning(logger_memoria, "Handshake no válido. Cerrando cliente fd=%d", cliente);
-        close(cliente);
+        int* cliente_fd = malloc(sizeof(int));
+        *cliente_fd = esperar_cliente(servidor_memoria, logger_memoria);
+        pthread_t hilo_atencion;
+        pthread_create(&hilo_atencion, NULL, atender_conexion_entrante, cliente_fd);
+        pthread_detach(hilo_atencion);
     }
 
     log_destroy(logger_memoria);
