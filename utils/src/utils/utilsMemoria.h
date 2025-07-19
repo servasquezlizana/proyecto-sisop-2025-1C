@@ -69,13 +69,15 @@ typedef struct {
 
 typedef enum{
     P_INSTRUCCION,
-    R_MEM,
     W_MEM,
+    R_MEM,
+    ACTUALIZAR_PC,
+    TAM_PAGS,
+    OK,
+    ACTUALIZAR_MEM,
     PAG_COMPLETA,
     MARCO,
-    ACTUALIZAR_MEM,
-    TAM_PAGS,
-    PAGINA
+    PAGINA,
 }t_operaciones_cpu;
 
 typedef struct {

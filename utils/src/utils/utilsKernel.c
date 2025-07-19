@@ -205,13 +205,14 @@ bool memoria_disponible(int pid, int tamanio) {
 
 // Serializa un PCB para enviarlo por socket
 void* serializar_pcb(pcb* proceso, int* bytes) {
-    *bytes = sizeof(int) * 2 + sizeof(time_t) + sizeof(int);
+    //*bytes = sizeof(int) * 2 + sizeof(time_t) + sizeof(int);
+    *bytes = sizeof(int) * 2;
     void* buffer = malloc(*bytes);
     int offset = 0;
-    memcpy(buffer + offset, &proceso->pid, sizeof(int)); offset += sizeof(int);
-    memcpy(buffer + offset, &proceso->pc, sizeof(int)); offset += sizeof(int);
-    memcpy(buffer + offset, &proceso->tiempo_inicio_estado, sizeof(time_t)); offset += sizeof(time_t);
-    memcpy(buffer + offset, &proceso->memoria_requerida, sizeof(int)); offset += sizeof(int);
+    memcpy(buffer + offset, &(proceso->pid), sizeof(int)); offset += sizeof(int);
+    memcpy(buffer + offset, &(proceso->pc), sizeof(int)); offset += sizeof(int);
+    //memcpy(buffer + offset, &(proceso->tiempo_inicio_estado), sizeof(time_t)); offset += sizeof(time_t);
+    //memcpy(buffer + offset, &(proceso->memoria_requerida), sizeof(int)); offset += sizeof(int);
     return buffer;
 }
 
