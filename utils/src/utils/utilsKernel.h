@@ -68,7 +68,8 @@ typedef enum {
     SUSPENCION_PROCESO,
     DES_SUSPENCION_PROCESO,
     FINALIZACION_PROCESO,
-    MEMORY_DUMP
+    MEMORY_DUMP,
+    CONSULTAR_DISPONIBILIDAD_MEMORIA
 } t_operaciones_kernel_memoria;
 
 typedef enum {

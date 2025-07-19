@@ -119,7 +119,8 @@ int main() {
 
         if (recibido == 1) { // Kernel
             log_info(logger_memoria, "Enviando lo recibido: %d",recibido);
-            send(cliente, &recibido, sizeof(int), 0);
+            int envidado = 3; 
+            send(cliente, &envidado, sizeof(int), 0);
 
             pthread_t hilo_kernel;
             pthread_create(&hilo_kernel, NULL, gestionar_hilo_kernel, &cliente);

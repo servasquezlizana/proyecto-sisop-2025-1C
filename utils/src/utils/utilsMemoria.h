@@ -60,6 +60,7 @@ typedef enum{
     DES_SUSPENCION_PROCESO,
     FINALIZACION_PROCESO,
     MEMORY_DUMP,
+    CONSULTAR_DISPONIBILIDAD_MEMORIA,
 }t_operaciones_kernel;
 
 typedef struct {

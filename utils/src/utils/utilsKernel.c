@@ -174,7 +174,7 @@ bool memoria_disponible(int pid, int tamanio) {
        log_error(logger_kernel, "No se pudo conectar con memoria para consultar espacio disponible..");
        return false;
    }
-   int codigo = CREACION_PROCESO;
+   int codigo = CONSULTAR_DISPONIBILIDAD_MEMORIA;
    log_info(logger_kernel, "Consultando si hay memoria disponible..");
   
    //tengo que enviarle un paquete con pid y tamanio del proceso
@@ -720,7 +720,7 @@ void crear_nuevo_proceso(char* archivo, int tamanio) {
     pid = contador_pid++;
     pthread_mutex_unlock(&mutex_pid);
 
-    enviar_proceso_a_memoria(pid, tamanio, archivo);
+    //enviar_proceso_a_memoria(pid, tamanio, archivo);
     if (!enviar_proceso_a_memoria(pid, tamanio, archivo)) {
         log_error(logger_kernel, "Fallo al enviar proceso a Memoria, no se crea el PCB.");
         return;
