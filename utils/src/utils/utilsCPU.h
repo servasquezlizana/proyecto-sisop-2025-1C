@@ -132,7 +132,7 @@ void limpiar_cache_por_desalojo();
 /*SENDS*/
 void enviarPaqueteMemoria(int fd_conexion, int instruccion, void* valoresAEnviar, void* masValores, void* yMasValores);
 void enviarPaqueteKernel(int fd_conexion, int instruccion, void* valoresAEnviar);
-void enviarHandshake_CPU(int respuestaEsperada, int fd_conexion);
+void sendHandshake();
 
 /*RCVS*/
 void* recibirPaqueteKernel(int unSocket);

@@ -83,7 +83,6 @@ void canal_dispatch()
     fd_conexion_server_dispatch = crear_conexion(ip_kernel, puerto_escucha_dispatch, logger_cpu, "CANAL DISPATCH");
     recibirHandshake(1, 2, fd_conexion_server_dispatch);
     enviarPaqueteKernel(fd_conexion_server_dispatch, NEW_CPU, identificador);
-    //recibirOK(fd_conexion_server_dispatch);
 }
 
 void canal_interrupt()
@@ -91,18 +90,12 @@ void canal_interrupt()
     fd_conexion_server_interrupt = crear_conexion(ip_kernel, puerto_escucha_interrupt, logger_cpu, "CANAL INTERRUPT");
     recibirHandshake(1, 5, fd_conexion_server_interrupt);
     enviarPaqueteKernel(fd_conexion_server_interrupt, NEW_CPU, identificador);
-    //recibirOK(fd_conexion_server_interrupt);
 }
 
 void canal_memoria()
 {   
     fd_conexion_server_memoria = crear_conexion(ip_memoria, puerto_memoria, logger_cpu, "CANAL MEMORIA");
-    
-    int handshake = 2;
-    send(fd_conexion_server_memoria, &handshake, sizeof(int), 0);
-
-    recibirHandshake(3, 2, fd_conexion_server_memoria);
-
+    sendHandshake();
     void* aux = (void*)recibirPaqueteMemoria(fd_conexion_server_memoria);
     free(aux);
 }
@@ -460,17 +453,11 @@ void limpiar_cache_por_desalojo() {
 }
 
 /*SENDS*/
-void enviarHandshake_CPU(int respuestaEsperada, int fd_conexion)
+void sendHandshake()
 {
     int handshake = 2;
-    send(fd_conexion, &handshake, sizeof(int), 0);
-    int respuesta = 0;
-    recv(fd_conexion, &respuesta, sizeof(int),MSG_WAITALL);
-    if (respuesta != respuestaEsperada) {
-        perror("Error en el Handshake \n");
-        return;
-    }
-    printf("Hanshake finalizado \n");
+    send(fd_conexion_server_memoria, &handshake, sizeof(int), 0);
+    recibirHandshake(3, handshake, fd_conexion_server_memoria);
 }
 
 void enviarPaqueteMemoria(int fd_conexion, int instruccion, void* valoresAEnviar, void* masValores, void* yMasValores)
