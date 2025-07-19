@@ -1094,11 +1094,17 @@ void procesar_desuspension_proceso(t_paquete_kernel* paquete, int cliente_kernel
 void dump_memoria() {
     log_info(logger_memoria, "======== MEMORY DUMP ========");
 
+    pthread_mutex_lock(&tabla_mxt);
+
     for (int i = 0; i < list_size(lista_tablas_de_paginas); i++) {
         Proceso* tabla = list_get(lista_tablas_de_paginas, i);
         log_info(logger_memoria, "PID: %d", tabla->pid);
 
-        // Accedemos a la lista de páginas del último nivel (es_hoja == true)
+        if (!tabla->tabla_paginas || !tabla->tabla_paginas->es_hoja) {
+            log_warning(logger_memoria, "PID: %d no tiene tabla de páginas válida.", tabla->pid);
+            continue;
+        }
+
         t_list* entradas = tabla->tabla_paginas->contenido.entradas_pagina;
 
         for (int j = 0; j < list_size(entradas); j++) {
@@ -1113,6 +1119,8 @@ void dump_memoria() {
         }
     }
 
+    pthread_mutex_unlock(&tabla_mxt);
+
     // Mostrar cantidad de marcos libres
     int libres = 0;
     for (int i = 0; i < config_data_memoria.TAM_MEMORIA / config_data_memoria.TAM_PAGINA; i++) {
@@ -1122,6 +1130,7 @@ void dump_memoria() {
     log_info(logger_memoria, "Marcos libres: %d", libres);
     log_info(logger_memoria, "=============================");
 }
+
 
 void recibir_pagina(int socket, t_paquete_CPU* paquete) {
     int pid, marco;
@@ -1147,7 +1156,10 @@ void recibir_pagina(int socket, t_paquete_CPU* paquete) {
 
     // Leer contenido de la página
     char* contenido = malloc(config_data_memoria.TAM_PAGINA + 1);
+    pthread_mutex_lock(&tabla_mxt);
     memcpy(contenido, memoria_principal + direccion_fisica, config_data_memoria.TAM_PAGINA);
+    pthread_mutex_unlock(&tabla_mxt);
+
     contenido[config_data_memoria.TAM_PAGINA] = '\0';
 
     log_info(logger_memoria, "## Enviar Página - PID: %d - Marco: %d - Contenido: %s", pid, marco, contenido);
