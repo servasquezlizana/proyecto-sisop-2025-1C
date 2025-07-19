@@ -321,11 +321,11 @@ t_nivel_tabla* crear_tabla_nivel(int nivel_actual, int* pagina_actual, int pagin
 
 void deserializar_buffer(int cliente, t_paquete_CPU* paquete, int* pid, int* tid, int* pc){
 
-    recv(cliente, &(paquete->buffer->size), sizeof(int), MSG_WAITALL);
+    //recv(cliente, &(paquete->buffer->size), sizeof(int), MSG_WAITALL);
 
-    paquete->buffer->stream = malloc(paquete->buffer->size);
+    //paquete->buffer->stream = malloc(paquete->buffer->size);
 
-    recv(cliente, paquete->buffer->stream, paquete->buffer->size, MSG_WAITALL);
+    //recv(cliente, paquete->buffer->stream, paquete->buffer->size, MSG_WAITALL);
 
     int desplazamiento = 0;
 
