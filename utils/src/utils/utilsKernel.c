@@ -708,8 +708,8 @@ void crear_nuevo_proceso(char* archivo, int tamanio) {
 
 bool enviar_proceso_a_memoria(int pid, int tamanio, char* path_archivo) {
     int conexion = crear_conexion(config_kernel_global.IP_MEMORIA, config_kernel_global.PUERTO_MEMORIA, logger_kernel, "memoria");
+    log_info(logger_kernel, "Enviando handshake a memoria..");
     enviarHandshake(3, 1, conexion);
-
 
     log_info(logger_kernel, "Conectado exitosamente a Memoria por socket %d", conexion);
     if (conexion < 0) {
@@ -730,8 +730,11 @@ bool enviar_proceso_a_memoria(int pid, int tamanio, char* path_archivo) {
     enviar_paquete(paquete, conexion, logger_kernel);
     eliminar_paquete(paquete);
 
-    int respuesta;
-    recv(conexion, &respuesta, sizeof(int), 0);
+    int respuesta = -9999;
+    log_info(logger_kernel, "Esperando respuesta de memoria..");
+    int recibidos = recv(conexion, &respuesta, sizeof(int), 0);
+    log_info(logger_kernel, "Recibi %d bytes y la respuesta fue %d.", recibidos, respuesta);
+
     close(conexion);
 
     if (respuesta != 1) {

@@ -99,7 +99,7 @@ t_paquete_kernel* recibir_paquete_kernel(int cliente_kernel){
     t_paquete_kernel* paquete = malloc(sizeof(t_paquete_kernel));
     paquete->buffer = malloc(sizeof(t_buffer));
     
-    log_info(logger_memoria, "entro a la funcion recibir paquete kernel");
+    log_info(logger_memoria, "Esperando recibir paquete de kernel..");
 
     if (recv(cliente_kernel, &(paquete->codigo_operacion), sizeof(int), MSG_WAITALL) <= 0) {
         log_warning(logger_memoria, "Error al recibir código de operación");
