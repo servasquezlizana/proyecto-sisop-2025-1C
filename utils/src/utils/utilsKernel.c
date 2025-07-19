@@ -220,10 +220,39 @@ void* serializar_pcb(pcb* proceso, int* bytes) {
 void enviar_a_cpu(pcb* proceso) {
     int size;
     void* buffer = serializar_pcb(proceso, &size);
-    send(cliente_cpu_dispatch, buffer, size, 0);
+
+    inspeccionar_pcb_serializado(buffer, size);
+
+    int cod_op = PROCESSO;
+
+    t_paquete* paquete = crear_paquete();
+    paquete->codigo_operacion = cod_op;
+
+    agregar_a_paquete(paquete, buffer, size);
+    enviar_paquete(paquete, cliente_cpu_dispatch,logger_kernel);
+    eliminar_paquete(paquete);
+    
     log_info(logger_kernel, "[DISPATCH] Enviado PCB PID=%d a CPU", proceso->pid);
     free(buffer);
 }
+
+//FUNCION DE TEST DE PCB
+void inspeccionar_pcb_serializado(void* buffer, int size) {
+    int offset = 0;
+
+    int pid;
+    memcpy(&pid, buffer + offset, sizeof(int));
+    offset += sizeof(int);
+    printf("PID: %d\n", pid);
+
+    int pc;
+    memcpy(&pc, buffer + offset, sizeof(int));
+    offset += sizeof(int);
+    printf("Program Counter: %d\n", pc);
+
+    printf("Tamaño total del buffer: %d, leído: %d\n", size, offset);
+}
+
 
 // Busca y remueve un proceso de la cola EXEC por PID
 pcb* buscar_y_remover_de_exec(int pid) {
@@ -435,6 +464,8 @@ void* atender_dispatch(void* ptr_socket) {
 
         enviarHandshake(2, 1, socket_cpu);
         log_info(logger_kernel, "Handshake exitoso con CPU DISPATCH (socket %d)", socket_cpu);
+
+        cliente_cpu_dispatch = socket_cpu; //AGREGO PARA PODER ENVIAR PROCESO EN enviar_a_cpu()
 
         t_paquete* paquete = malloc(sizeof(t_paquete));
         paquete->buffer = malloc(sizeof(t_buffer));

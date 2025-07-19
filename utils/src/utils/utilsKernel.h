@@ -157,6 +157,8 @@ bool enviar_proceso_a_memoria(int pid, int tamanio, char* path_archivo);
 
 pcb* buscar_y_remover_de_lista_por_pid(t_list* lista, int pid);
 
+void inspeccionar_pcb_serializado(void* , int);
+
 
 
 #endif /* UTILS_KERNEL_H_ */
