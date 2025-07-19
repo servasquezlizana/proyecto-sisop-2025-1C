@@ -10,8 +10,9 @@ config_memoria config_data_memoria;
 
 void* gestionar_hilo_cpu(void* arg) {
     int cliente_CPU = *(int*)arg;
-
+    enviarHandshake(2, 3, cliente_CPU);
     log_info(logger_memoria, "Conectado CPU - FD: %d", cliente_CPU);
+    enviar_configuracion_a_cpu(cliente_CPU);
 
     while (1) {
         t_paquete_CPU* paquete = recibir_paquete_cpu(cliente_CPU);
