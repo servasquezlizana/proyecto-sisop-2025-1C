@@ -128,7 +128,7 @@ int generar_id_tabla();
 t_nivel_tabla* crear_tabla_nivel(int, int*, int);
 void inicializar_proceso(int, int, int);
 void suspender_proceso(int); // Ya incluida
-void reanudar_proceso(int, int);
+void reanudar_proceso(int, int, int);
 void procesar_finalizacion_proceso(t_paquete_kernel*, int);
 void liberar_tabla_nivel(t_nivel_tabla*);
 void finalizar_proceso(int);
@@ -149,5 +149,6 @@ void dump_memoria();
 void procesar_desuspension_proceso(t_paquete_kernel*, int);
 void procesar_suspension_proceso(t_paquete_kernel*, int);
 void* gestion_MultiProcesamiento();
-
+void disponibilidad_memoria(int,int, int);
+void procesar_disponibilidad_memoria(t_paquete_kernel*, int);
 #endif /* UTILSMEMORIA_H_ */

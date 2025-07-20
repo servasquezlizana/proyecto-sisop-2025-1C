@@ -74,6 +74,8 @@ void* gestionar_hilo_kernel(void* arg) {
             procesar_desuspension_proceso(paquete, cliente_fd); break;
         case MEMORY_DUMP:
             dump_memoria(); break;
+        case CONSULTAR_DISPONIBILIDAD_MEMORIA:
+            procesar_disponibilidad_memoria(paquete, cliente_fd);
         default:
             log_warning(logger_memoria, "Código de operación desconocido: %d", operacion); break;
     }

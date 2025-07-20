@@ -282,6 +282,18 @@ void procesar_creacion_proceso(t_paquete_kernel* paquete, int cliente) {
     inicializar_proceso(pid, tamanio, cliente);
 }
 
+void procesar_disponibilidad_memoria(t_paquete_kernel* paquete, int cliente){
+    int pid, tamanio;
+    int desplazamiento = 0;
+
+    memcpy(&pid, paquete->buffer->stream + desplazamiento, sizeof(int));
+    desplazamiento += sizeof(int);
+    memcpy(&tamanio, paquete->buffer->stream + desplazamiento, sizeof(int));
+    desplazamiento += sizeof(int);
+
+    disponibilidad_memoria(tamanio, pid, cliente);
+}
+
 int generar_id_tabla(){
     pthread_mutex_lock(&id_tabla_mxt);
     int nuevo_id = contador_id_tabla;
@@ -496,17 +508,10 @@ void inicializar_metricas(int pid) {
 // Inicializa el proceso: le asigna marcos en memoria
 void inicializar_proceso(int pid, int tamanio, int cliente) {
     log_info(logger_memoria, "Inicializando proceso PID %d con tamaño %d bytes", pid, tamanio);
+
+    disponibilidad_memoria(tamanio, pid, cliente);
+
     int paginas_necesarias = (tamanio + config_data_memoria.TAM_PAGINA - 1) / config_data_memoria.TAM_PAGINA;
-
-    int disponibles = 0;
-    for (int i = 0; i < (config_data_memoria.TAM_MEMORIA / config_data_memoria.TAM_PAGINA); i++)
-        if (marcos_libres[i]) disponibles++;
-
-    if (disponibles < paginas_necesarias) {
-        send(cliente, 0, sizeof(int), 0);
-        log_warning(logger_memoria, "No hay marcos suficientes para PID %d (%d necesarios, %d libres)", pid, paginas_necesarias, disponibles);
-        return;
-    }
 
     // Creo las tablas para el proceso
     int pagina_actual = 0;
@@ -528,6 +533,23 @@ void inicializar_proceso(int pid, int tamanio, int cliente) {
     int resp = 1;
     send(cliente, &resp, sizeof(int), 0);
     log_info(logger_memoria, "PID: %d - Proceso Creado - Tamaño: %d", pid, tamanio);
+}
+
+void disponibilidad_memoria(int tamanio, int pid, int cliente){
+    
+    int paginas_necesarias = (tamanio + config_data_memoria.TAM_PAGINA - 1) / config_data_memoria.TAM_PAGINA;
+
+    int disponibles = 0;
+    for (int i = 0; i < (config_data_memoria.TAM_MEMORIA / config_data_memoria.TAM_PAGINA); i++)
+        if (marcos_libres[i]) disponibles++;
+
+    if (disponibles < paginas_necesarias) {
+        send(cliente, 0, sizeof(int), 0);
+        log_warning(logger_memoria, "No hay marcos suficientes para PID %d (%d necesarios, %d libres)", pid, paginas_necesarias, disponibles);
+        return;
+    }
+    else {    int respuesta = 1;
+    send(cliente, &respuesta, sizeof(int), 0);}
 }
 
 /// Suspende un proceso: guarda sus páginas en swap y libera sus marcos
@@ -589,19 +611,11 @@ void suspender_proceso(int pid) {
     free(clave_pid);  // liberar memoria dinámica usada como clave
 }
 
-void reanudar_proceso(int pid, int tamanio) {
+void reanudar_proceso(int pid, int tamanio, int cliente) {
     // Calcular cuántas páginas necesita el proceso
     int paginas_necesarias = (tamanio + config_data_memoria.TAM_PAGINA - 1) / config_data_memoria.TAM_PAGINA;
 
-    // Verificar que haya suficientes marcos libres
-    int libres = 0;
-    for (int i = 0; i < (config_data_memoria.TAM_MEMORIA / config_data_memoria.TAM_PAGINA); i++)
-        if (marcos_libres[i]) libres++;
-
-    if (libres < paginas_necesarias) {
-        log_warning(logger_memoria, "No hay marcos libres suficientes para reanudar PID %d", pid);
-        return;
-    }
+    disponibilidad_memoria(tamanio, pid, cliente);
 
     // Crear lista para guardar los marcos asignados
     t_list* lista_marcos = list_create();
@@ -1086,7 +1100,7 @@ void procesar_desuspension_proceso(t_paquete_kernel* paquete, int cliente_kernel
 
     log_info(logger_memoria, "Solicitud de des-suspensión de PID %d (tamaño: %d)", pid, tamanio);
 
-    reanudar_proceso(pid, tamanio); // Función que ya tenés hecha
+    reanudar_proceso(pid, tamanio, cliente_kernel); // Función que ya tenés hecha
 
     int respuesta = 1;
     send(cliente_kernel, &respuesta, sizeof(int), 0);
