@@ -241,16 +241,26 @@ void almacenar_pseudocodigo(int pid, char* nombre_archivo) {
         return;
     }
 
-    char linea[256];
-    while (fgets(linea, sizeof(linea), archivo) != NULL) {
-        linea[strcspn(linea, "\n")] = '\0'; // Saco el '\n'
-        list_add(lista_instrucciones, strdup(linea));
+    char* linea = string_new();
+    char* pid_char = string_itoa(pid);
+    size_t tam = 0;
+    while(getline(&linea, &tam, archivo) != -1)
+    {
+        size_t len = strlen(linea);
+        if (len > 0 && linea[len - 1] == '\n') {
+            linea[len - 1] = '\0';
+        }
+        char* linea_dup = string_duplicate(linea);
+        list_add(lista_instrucciones, linea_dup);
     }
+    
+    dictionary_put(pseudocodigo, pid_char, lista_instrucciones);
 
     fclose(archivo);
-    dictionary_put(pseudocodigo, string_itoa(pid), lista_instrucciones);
     free(path);
+    free(pid_char);
 }
+
 
 
 // **Deserializar mensaje de Kernel con pseudocódigo**
@@ -332,22 +342,10 @@ t_nivel_tabla* crear_tabla_nivel(int nivel_actual, int* pagina_actual, int pagin
 }
 
 void deserializar_buffer(int cliente, t_paquete_CPU* paquete, int* pid, int* tid, int* pc){
-
-    //recv(cliente, &(paquete->buffer->size), sizeof(int), MSG_WAITALL);
-
-    //paquete->buffer->stream = malloc(paquete->buffer->size);
-
-    //recv(cliente, paquete->buffer->stream, paquete->buffer->size, MSG_WAITALL);
-
     int desplazamiento = 0;
-
     memcpy(pid, paquete->buffer->stream + desplazamiento, sizeof(int)); // primero recibo pid
     desplazamiento += sizeof(int);
-
-    memcpy(tid, paquete->buffer->stream + desplazamiento, sizeof(int)); // segundo recibo tid
-    desplazamiento += sizeof(int);
-
-    memcpy(pc, paquete->buffer->stream + desplazamiento, sizeof(int)); // tercero recibo pc
+    memcpy(pc, paquete->buffer->stream + desplazamiento, sizeof(int)); // segundo recibo pc
 }
 
 void enviar_instruccion(int cliente_CPU, t_paquete_CPU* paquete, t_log* logger_memoria){
@@ -355,31 +353,19 @@ void enviar_instruccion(int cliente_CPU, t_paquete_CPU* paquete, t_log* logger_m
     deserializar_buffer(cliente_CPU, paquete, &pid, &tid, &pc);
 
     // Obtener pseudocódigo por PID 
-    char* clave_pid = string_itoa(pid);
+    char* pid_char = string_itoa(pid);
 
     pthread_mutex_lock(&pseudocodigo_mtx);
-    t_list* instrucciones = dictionary_get(pseudocodigo, clave_pid);
+    t_list* instrucciones = (t_list*)dictionary_get(pseudocodigo, pid_char);
     pthread_mutex_unlock(&pseudocodigo_mtx);
 
-    if (!instrucciones) {
-        log_error(logger_memoria, "No se encontró pseudocódigo para PID %d", pid);
-        free(clave_pid);
-        return;
-    }
-
     char* instruccion = list_get(instrucciones, pc);
-    if (!instruccion) {
-        log_error(logger_memoria, "No se encontró la instrucción en PC %d para PID %d", pc, pid);
-        free(clave_pid);
-        return;
-    }
 
-    // LOG obligatorio
-    log_info(logger_memoria, "## Obtener instrucción - (PID:TID) - (%d:%d) - Instrucción: %s", pid, tid, instruccion);
+    log_info(logger_memoria, "## Obtener instrucción - (PID) - (%d) - Instrucción: %s", pid, instruccion);
 
     // Incrementar métrica
     pthread_mutex_lock(&metricas_mtx);
-    t_metricas_proceso* metricas = dictionary_get(metricas_por_pid, clave_pid);
+    t_metricas_proceso* metricas = (t_metricas_proceso*)dictionary_get(metricas_por_pid, pid_char);
     if (metricas) {
         metricas->instrucciones_solicitadas++;
     }
@@ -387,8 +373,6 @@ void enviar_instruccion(int cliente_CPU, t_paquete_CPU* paquete, t_log* logger_m
 
     // Enviar la instrucción
     enviar_paquete_instruccion(cliente_CPU, instruccion, P_INSTRUCCION, logger_memoria, config_data_memoria.RETARDO_MEMORIA);
-
-    free(clave_pid);
 }
 
 void enviar_paquete_instruccion(int cliente, char* contenido, t_operaciones_cpu codigo_operacion, t_log* logger, int retardo_time) {
@@ -950,9 +934,6 @@ void recibir_pagina_completa(int socket, t_paquete_CPU* paquete) {
 
 void recibir_marco(int socket, t_paquete_CPU* paquete) {
     // Recibir paquete
-    recv(socket, &(paquete->buffer->size), sizeof(int), MSG_WAITALL);
-    paquete->buffer->stream = malloc(paquete->buffer->size);
-    recv(socket, paquete->buffer->stream, paquete->buffer->size, MSG_WAITALL);
 
     int desplazamiento = 0;
 
@@ -963,7 +944,7 @@ void recibir_marco(int socket, t_paquete_CPU* paquete) {
 
     char* direccion_logica = malloc(str_len + 1);
     memcpy(direccion_logica, paquete->buffer->stream + desplazamiento, str_len);
-    direccion_logica[str_len] = '\0';
+    direccion_logica[str_len + 1] = '\0';
 
     // Parsear dirección lógica (formato PID/P1/P2/DESPLAZAMIENTO)
     char** tokens = string_split(direccion_logica, "/");

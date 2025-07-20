@@ -670,12 +670,6 @@ void* recibirPaqueteKernel(int unSocket)
         memcpy(valores, proceso, sizeof(PID_PC));
         free(proceso);
         break;
-    case INTERRUPCION:
-        int* pid = malloc(sizeof(int));
-        memcpy(pid, streamAux, sizeof(int));
-        valores = pid;
-        free(pid);
-        break;  
     default:
         perror("OPCODE INVALIDO");
         break;
@@ -781,10 +775,29 @@ void recibirOK(int unSocket)
 /* CHECK INTERRUPT */
 void chequeoInterrupcion(int pid)
 {   
-    int* punteroInterrupcion = (int*)recibirPaqueteKernel(fd_conexion_server_interrupt);
-    int interrupcionRecibida = *punteroInterrupcion;
+    t_paquete* valoresSerializados = malloc(sizeof(t_paquete));
+    valoresSerializados->buffer = malloc(sizeof(t_buffer));
+        
+    // Recibimos el codigo de operacion
+    int bytesRecibidos = recv(fd_conexion_server_interrupt, &(valoresSerializados->codigo_operacion), sizeof(int), MSG_DONTWAIT);
+    if (bytesRecibidos <= 0)
+    {
+        // El otro lado cerró la conexión o hubo un error
+        log_info(logger_cpu,"La conexión fue cerrada por kernel o hubo un error.");
+        free(valoresSerializados->buffer);
+        free(valoresSerializados);
+        return NULL;
+    }
 
-    if (interrupcionRecibida == pid && ciclo != 0)
+    recv(fd_conexion_server_interrupt, &(valoresSerializados->buffer->size), sizeof(uint32_t), MSG_WAITALL);
+    valoresSerializados->buffer->stream = malloc(valoresSerializados->buffer->size);
+    recv(fd_conexion_server_interrupt, valoresSerializados->buffer->stream, valoresSerializados->buffer->size, MSG_WAITALL);
+    void* streamAux = valoresSerializados->buffer->stream;
+
+    int pid_recibido;
+    memcpy(&pid_recibido, streamAux, sizeof(int));
+
+    if (valoresSerializados->codigo_operacion == INTERRUPCION && pid_recibido == pid && ciclo != 0)
     {
         log_info(logger_obligatorio_cpu, "## Llega interrupción al puerto Interrupt");
         enviarPaqueteKernel(fd_conexion_server_interrupt, INTERRUPCION, pid_pc);
