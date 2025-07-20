@@ -78,7 +78,7 @@ typedef enum{
     ACTUALIZAR_MEM,
     PAG_COMPLETA,
     MARCO,
-    PAGINA,
+    PAGINA
 }t_operaciones_cpu;
 
 typedef struct {

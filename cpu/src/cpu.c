@@ -509,6 +509,18 @@ void enviarPaqueteMemoria(int fd_conexion, int instruccion, void* valoresAEnviar
         memcpy(buffer->stream + desplazamiento, marco_p, sizeof(uint32_t));
         break;
 
+    case PAGINA: // ACA ENVIO EL PID Y MARCO NUMERICO
+        int* pid_p3 = (int*)valoresAEnviar;
+        int* marco_p2 = (int*)masValores;
+
+        buffer->size = 2 * sizeof(uint32_t);
+        buffer->stream = malloc(buffer->size);
+
+        memcpy(buffer->stream + desplazamiento, pid_p3, sizeof(uint32_t));
+        desplazamiento += sizeof(uint32_t);
+        memcpy(buffer->stream + desplazamiento, marco_p2, sizeof(uint32_t));
+        break;
+
     case MARCO: // ACA ENVIO EL PID (INT) Y LA DIRECCION LOGICA (CHAR*)
         int* pid_p2 = (int*)valoresAEnviar;
         char* direccion_logica = (char*)masValores;
