@@ -110,7 +110,7 @@ t_paquete_kernel* recibir_paquete_kernel(int cliente_kernel){
 
     log_info(logger_memoria, "recibio COD OP: %d", paquete->codigo_operacion);
 
-    if (recv(cliente_kernel, &(paquete->buffer->size), sizeof(uint32_t), MSG_WAITALL) <= 0) {
+    if (recv(cliente_kernel, &(paquete->buffer->size), sizeof(int), MSG_WAITALL) <= 0) {
         log_warning(logger_memoria, "Error al recibir tamaño del buffer");
         free(paquete->buffer);
         free(paquete);
@@ -153,7 +153,7 @@ t_paquete_CPU* recibir_paquete_cpu(int cliente_CPU){
 
     log_info(logger_memoria, "recibio COD OP: %d", paquete->codigo_operacion);
 
-    if (recv(cliente_CPU, &(paquete->buffer->size), sizeof(uint32_t), MSG_WAITALL) <= 0) {
+    if (recv(cliente_CPU, &(paquete->buffer->size), sizeof(int), MSG_WAITALL) <= 0) {
         log_warning(logger_memoria, "Error al recibir tamaño del buffer");
         free(paquete->buffer);
         free(paquete);
@@ -325,9 +325,9 @@ t_nivel_tabla* crear_tabla_nivel(int nivel_actual, int* pagina_actual, int pagin
             t_entrada_pagina* entrada = malloc(sizeof(t_entrada_pagina));
             entrada->numero_pagina = (*pagina_actual)++;
             entrada->marco = -1;
-            entrada->presente = false;
+            entrada->presente = true;
             entrada->modificado = false;
-            entrada->usado = false;
+            entrada->usado = true;
             list_add(tabla->contenido.entradas_pagina, entrada);
         }
     } else {
@@ -464,14 +464,27 @@ void asignar_marcos_a_tabla(t_nivel_tabla* tabla, int paginas_necesarias, int* p
     if (tabla->es_hoja) {
         for (int i = 0; i < list_size(tabla->contenido.entradas_pagina) && *paginas_asignadas < paginas_necesarias; i++) {
             t_entrada_pagina* entrada = list_get(tabla->contenido.entradas_pagina, i);
-            for (int m = 0; m < config_data_memoria.TAM_MEMORIA / config_data_memoria.TAM_PAGINA; m++) {
+
+            bool marco_asignado = false;
+            int cantidad_marcos = config_data_memoria.TAM_MEMORIA / config_data_memoria.TAM_PAGINA;
+
+            for (int m = 0; m < cantidad_marcos; m++) {
                 if (!marcos_libres[m]) {
                     entrada->marco = m;
                     entrada->presente = true;
                     marcos_libres[m] = true;
                     (*paginas_asignadas)++;
+                    marco_asignado = true;
+
+                    log_info(logger_memoria, "Página %d asignada al marco %d", entrada->numero_pagina, m);
                     break;
                 }
+            }
+
+            if (!marco_asignado) {
+                log_error(logger_memoria, "No se pudo asignar marco a página %d. Memoria insuficiente", entrada->numero_pagina);
+                entrada->marco = -1;         // explícito, aunque ya estaba así
+                entrada->presente = false;   // por claridad
             }
         }
     } else {
@@ -480,6 +493,7 @@ void asignar_marcos_a_tabla(t_nivel_tabla* tabla, int paginas_necesarias, int* p
         }
     }
 }
+
 
 void inicializar_metricas(int pid) {
     t_metricas_proceso* m = calloc(1, sizeof(t_metricas_proceso)); //Inicializo todo en 0
@@ -725,20 +739,18 @@ void recibir_lectura_memoria(int socket, t_paquete_CPU* paquete) {
     int tamanio;
 
     // Deserialización
-    recv(socket, &(paquete->buffer->size), sizeof(int), MSG_WAITALL);
-    paquete->buffer->stream = malloc(paquete->buffer->size);
-    recv(socket, paquete->buffer->stream, paquete->buffer->size, MSG_WAITALL);
-
+    // Deserialización
     int desplazamiento = 0;
+    paquete->buffer->stream = malloc(paquete->buffer->size);
 
     // 1. PID (int)
     memcpy(&pid, paquete->buffer->stream + desplazamiento, sizeof(int));
     desplazamiento += sizeof(int);
 
     // 2. Dirección física (string con longitud)
-    uint32_t dir_len = 0;
-    memcpy(&dir_len, paquete->buffer->stream + desplazamiento, sizeof(uint32_t));
-    desplazamiento += sizeof(uint32_t);
+    int dir_len = 0;
+    memcpy(&dir_len, paquete->buffer->stream + desplazamiento, sizeof(int));
+    desplazamiento += sizeof(int);
 
     direccion_fisica_str = malloc(dir_len + 1);
     memcpy(direccion_fisica_str, paquete->buffer->stream + desplazamiento, dir_len);
@@ -746,9 +758,9 @@ void recibir_lectura_memoria(int socket, t_paquete_CPU* paquete) {
     desplazamiento += dir_len;
 
     // 3. Tamaño (string con longitud)
-    uint32_t tam_len = 0;
-    memcpy(&tam_len, paquete->buffer->stream + desplazamiento, sizeof(uint32_t));
-    desplazamiento += sizeof(uint32_t);
+    int tam_len = 0;
+    memcpy(&tam_len, paquete->buffer->stream + desplazamiento, sizeof(int));
+    desplazamiento += sizeof(int);
 
     tamanio_str = malloc(tam_len + 1);
     memcpy(tamanio_str, paquete->buffer->stream + desplazamiento, tam_len);
@@ -795,17 +807,15 @@ void recibir_escritura_memoria(int socket, t_paquete_CPU* paquete) {
 
     // Deserialización
     int desplazamiento = 0;
-    recv(socket, &(paquete->buffer->size), sizeof(int), MSG_WAITALL);
     paquete->buffer->stream = malloc(paquete->buffer->size);
-    recv(socket, paquete->buffer->stream, paquete->buffer->size, MSG_WAITALL);
 
     memcpy(&pid, paquete->buffer->stream + desplazamiento, sizeof(int));
     desplazamiento += sizeof(int);
 
     // Leer dirección física como string
-    uint32_t df_len;
-    memcpy(&df_len, paquete->buffer->stream + desplazamiento, sizeof(uint32_t));
-    desplazamiento += sizeof(uint32_t);
+    int df_len;
+    memcpy(&df_len, paquete->buffer->stream + desplazamiento, sizeof(int));
+    desplazamiento += sizeof(int);
 
     direccion_fisica_str = malloc(df_len + 1);
     memcpy(direccion_fisica_str, paquete->buffer->stream + desplazamiento, df_len);
@@ -813,9 +823,9 @@ void recibir_escritura_memoria(int socket, t_paquete_CPU* paquete) {
     desplazamiento += df_len;
 
     // Leer tamaño como string
-    uint32_t tam_len;
-    memcpy(&tam_len, paquete->buffer->stream + desplazamiento, sizeof(uint32_t));
-    desplazamiento += sizeof(uint32_t);
+    int tam_len;
+    memcpy(&tam_len, paquete->buffer->stream + desplazamiento, sizeof(int));
+    desplazamiento += sizeof(int);
 
     tamanio_str = malloc(tam_len + 1);
     memcpy(tamanio_str, paquete->buffer->stream + desplazamiento, tam_len);
@@ -898,10 +908,8 @@ void recibir_pagina_completa(int socket, t_paquete_CPU* paquete) {
     int desplazamiento = 0;
 
     memcpy(&pid, paquete->buffer->stream + desplazamiento, sizeof(int));
-    desplazamiento += sizeof(int);
 
     memcpy(&marco, paquete->buffer->stream + desplazamiento, sizeof(int));
-    desplazamiento += sizeof(int);
 
     int direccion_fisica = marco * config_data_memoria.TAM_PAGINA;
 
@@ -932,69 +940,127 @@ void recibir_pagina_completa(int socket, t_paquete_CPU* paquete) {
     free(contenido);
 }
 
-void recibir_marco(int socket, t_paquete_CPU* paquete) {
-    // Recibir paquete
+t_entrada_pagina* buscar_entrada_pagina(int pid, char** tokens) {
+    pthread_mutex_lock(&tabla_mxt);
 
+    char* pid_str = string_itoa(pid);
+    t_nivel_tabla* actual = dictionary_get(tablas_por_proceso, pid_str);
+    free(pid_str);
+
+    if (!actual) {
+        pthread_mutex_unlock(&tabla_mxt);
+        log_error(logger_memoria, "PID %d no tiene tabla raíz cargada", pid);
+        return NULL;
+    }
+
+
+    for (int i = 0; i < config_data_memoria.CANTIDAD_NIVELES - 1; i++) {
+        int idx = atoi(tokens[i + 1]);
+        if (idx >= list_size(actual->contenido.tablas_hijas)) {
+            pthread_mutex_unlock(&tabla_mxt);
+            log_error(logger_memoria, "PID %d - Índice fuera de rango en nivel %d: %d", pid, i + 1, idx);
+            return NULL;
+        }
+
+        actual = list_get(actual->contenido.tablas_hijas, idx);
+        if (!actual) {
+            pthread_mutex_unlock(&tabla_mxt);
+            log_error(logger_memoria, "PID %d - Tabla hija nula en nivel %d", pid, i + 1);
+            return NULL;
+        }
+
+        retardo(config_data_memoria.RETARDO_MEMORIA);
+    }
+
+    // Accedemos a la tabla de páginas final
+    int entrada_idx = atoi(tokens[config_data_memoria.CANTIDAD_NIVELES]);
+    if (entrada_idx >= list_size(actual->contenido.entradas_pagina)) {
+        pthread_mutex_unlock(&tabla_mxt);
+        log_error(logger_memoria, "PID %d - Índice de página fuera de rango: %d", pid, entrada_idx);
+        return NULL;
+    }
+
+    log_info(logger_memoria, "PID %d - Índice de página: %d", pid, entrada_idx);
+    t_entrada_pagina* entrada = list_get(actual->contenido.entradas_pagina, entrada_idx);
+    pthread_mutex_unlock(&tabla_mxt);
+    return entrada;
+}
+
+
+void recibir_marco(int socket, t_paquete_CPU* paquete) {
     int desplazamiento = 0;
 
-    // Deserializar string con dirección lógica
-    uint32_t str_len;
-    memcpy(&str_len, paquete->buffer->stream + desplazamiento, sizeof(uint32_t));
-    desplazamiento += sizeof(uint32_t);
+    // Deserializar PID
+    int pid;
+    memcpy(&pid, paquete->buffer->stream + desplazamiento, sizeof(int));
+    desplazamiento += sizeof(int);
 
+    // Deserializar largo del string
+    int str_len;
+    memcpy(&str_len, paquete->buffer->stream + desplazamiento, sizeof(int));
+    desplazamiento += sizeof(int);
+
+    // Leer direccion_logica
     char* direccion_logica = malloc(str_len + 1);
     memcpy(direccion_logica, paquete->buffer->stream + desplazamiento, str_len);
-    direccion_logica[str_len + 1] = '\0';
+    direccion_logica[str_len] = '\0';
 
-    // Parsear dirección lógica (formato PID/P1/P2/DESPLAZAMIENTO)
+    log_info(logger_memoria, "## Direccion logica recibida: %s", direccion_logica);
+
+ 
     char** tokens = string_split(direccion_logica, "/");
-    int pid = atoi(tokens[0]);
-    int pagina_1 = atoi(tokens[1]);
-    int pagina_2 = atoi(tokens[2]);
 
-    // Buscar tabla del proceso
-    pthread_mutex_lock(&tabla_mxt);
-    t_nivel_tabla* tabla_n1 = dictionary_get(tablas_por_proceso, string_itoa(pid));
-    pthread_mutex_unlock(&tabla_mxt);
 
-    if (!tabla_n1) {
-        log_error(logger_memoria, "PID %d no tiene tabla de páginas cargada", pid);
+    int cant_tokens = 0;
+    while (tokens[cant_tokens]) cant_tokens++;
+
+    if (cant_tokens < config_data_memoria.CANTIDAD_NIVELES + 1) {
+        log_error(logger_memoria, "PID %d - Dirección lógica malformada: %s", pid, direccion_logica);
         free(direccion_logica);
         string_iterate_lines(tokens, (void (*)(char*)) free);
         free(tokens);
         return;
     }
 
-    retardo(config_data_memoria.RETARDO_MEMORIA); // Acceso nivel 1
-    t_nivel_tabla* tabla_n2 = list_get(tabla_n1->contenido.tablas_hijas, pagina_1);
-
-    retardo(config_data_memoria.RETARDO_MEMORIA); // Acceso nivel 2
-    t_entrada_pagina* entrada = list_get(tabla_n2->contenido.entradas_pagina, pagina_2);
+    // 5. Buscar entrada de página
+    t_entrada_pagina* entrada = buscar_entrada_pagina(pid, tokens);
 
     if (!entrada || !entrada->presente) {
-        log_error(logger_memoria, "Entrada no presente para PID %d, P1 %d, P2 %d", pid, pagina_1, pagina_2);
+        log_error(logger_memoria, "PID %d - Entrada no presente o inválida", pid);
         free(direccion_logica);
         string_iterate_lines(tokens, (void (*)(char*)) free);
         free(tokens);
         return;
     }
 
-    int marco = entrada->marco;
 
-    // Log
-    log_info(logger_memoria, "## MARCO - PID: %d - Página: %d/%d - Marco: %d", pid, pagina_1, pagina_2, marco);
+    int marco = entrada->marco;
+    int cantidad_marcos = config_data_memoria.TAM_MEMORIA / config_data_memoria.TAM_PAGINA;
+
+
+    if (marco < 0 || marco >= cantidad_marcos) {
+        log_error(logger_memoria, "PID %d - Marco inválido en entrada: %d", pid, marco);
+        free(direccion_logica);
+        string_iterate_lines(tokens, (void (*)(char*)) free);
+        free(tokens);
+        return;
+    }
+
+    log_info(logger_memoria, "## MARCO - PID: %d - Marco: %d", pid, marco);
 
     // Métricas
     pthread_mutex_lock(&metricas_mtx);
     char* clave = string_itoa(pid);
     t_metricas_proceso* m = dictionary_get(metricas_por_pid, clave);
-    if (m) m->accesos_tablas_paginas += 2;
+    if (m) m->accesos_tablas_paginas += config_data_memoria.CANTIDAD_NIVELES;
     pthread_mutex_unlock(&metricas_mtx);
     free(clave);
 
-    // Enviar marco a CPU (como string)
+    // Enviar marco como string
     char* marco_str = string_itoa(marco);
     enviar_paquete_instruccion(socket, marco_str, MARCO, logger_memoria, 0);
+
+
     free(marco_str);
     free(direccion_logica);
     string_iterate_lines(tokens, (void (*)(char*)) free);
@@ -1003,12 +1069,9 @@ void recibir_marco(int socket, t_paquete_CPU* paquete) {
 
 void recibir_actualizar_memoria(int socket, t_paquete_CPU* paquete) {
     // Recibir paquete
-    recv(socket, &(paquete->buffer->size), sizeof(int), MSG_WAITALL);
-    paquete->buffer->stream = malloc(paquete->buffer->size);
-    recv(socket, paquete->buffer->stream, paquete->buffer->size, MSG_WAITALL);
 
     int desplazamiento = 0;
-
+    paquete->buffer->stream = malloc(paquete->buffer->size);
     // PID
     int pid;
     memcpy(&pid, paquete->buffer->stream + desplazamiento, sizeof(int));
@@ -1019,10 +1082,10 @@ void recibir_actualizar_memoria(int socket, t_paquete_CPU* paquete) {
     memcpy(&marco, paquete->buffer->stream + desplazamiento, sizeof(int));
     desplazamiento += sizeof(int);
 
-    // Longitud del contenido (uint32_t)
-    uint32_t contenido_len;
-    memcpy(&contenido_len, paquete->buffer->stream + desplazamiento, sizeof(uint32_t));
-    desplazamiento += sizeof(uint32_t);
+    // Longitud del contenido (int)
+    int contenido_len;
+    memcpy(&contenido_len, paquete->buffer->stream + desplazamiento, sizeof(int));
+    desplazamiento += sizeof(int);
 
     // Contenido (char*)
     char* contenido = malloc(contenido_len + 1);

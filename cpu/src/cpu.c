@@ -248,6 +248,7 @@ void ejecutar_operacion_write_read(char* direccion_logica, char* datos, char* ta
     }else{
             enviarPaqueteMemoria(fd_conexion_server_memoria, MARCO, &(pid_pc->pid), direccion_logica_char, NULL);
             marco_str = (char*)recibirPaqueteMemoria(fd_conexion_server_memoria);
+            log_info(logger_obligatorio_cpu, "Marco %s", marco_str);
             nro_marco = atoi(marco_str); // Tengo el número de marco físico
             log_info(logger_obligatorio_cpu, "PID: %d - OBTENER MARCO - Página: %d - Marco: %d", pid_pc->pid, nro_pagina, nro_marco);
     }
@@ -753,6 +754,17 @@ void* recibirPaqueteMemoria(int unSocket)
         memcpy(&cant_entradas_tabla, streamAux, sizeof(int));
         streamAux += sizeof(uint32_t);
         memcpy(&cant_niveles, streamAux, sizeof(int));
+        break;
+    case MARCO: 
+        int largo = 0;
+        memcpy(&largo, streamAux, sizeof(int));
+        streamAux += sizeof(int);
+
+        char* marco_str = malloc(largo + 1);
+        memcpy(marco_str, streamAux, largo);
+        marco_str[largo] = '\0';
+
+        valores = marco_str;
         break;
     }
 

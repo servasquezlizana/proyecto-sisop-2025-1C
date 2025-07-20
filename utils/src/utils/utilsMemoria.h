@@ -60,7 +60,7 @@ typedef enum{
     DES_SUSPENCION_PROCESO,
     FINALIZACION_PROCESO,
     MEMORY_DUMP,
-    CONSULTAR_DISPONIBILIDAD_MEMORIA,
+    CONSULTAR_DISPONIBILIDAD_MEMORIA
 }t_operaciones_kernel;
 
 typedef struct {
@@ -151,4 +151,6 @@ void procesar_suspension_proceso(t_paquete_kernel*, int);
 void* gestion_MultiProcesamiento();
 void disponibilidad_memoria(int,int, int);
 void procesar_disponibilidad_memoria(t_paquete_kernel*, int);
+t_entrada_pagina* buscar_entrada_pagina(int, char**);
+
 #endif /* UTILSMEMORIA_H_ */

@@ -96,6 +96,10 @@ int main() {
     inicializar_estructuras_memoria();
     memoria_principal = malloc(config_data_memoria.TAM_MEMORIA);
 
+    int cantidad_marcos = config_data_memoria.TAM_MEMORIA / config_data_memoria.TAM_PAGINA;
+    marcos_libres = calloc(cantidad_marcos, sizeof(bool)); // Todos los marcos comienzan como libres (false)
+
+
     FILE* archivo_swap = fopen(config_data_memoria.PATH_SWAPFILE, "ab+");
     log_info(logger_memoria, "swapfile.bin verificado o creado correctamente");
 
