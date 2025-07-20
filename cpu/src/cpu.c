@@ -808,7 +808,7 @@ void chequeoInterrupcion(int pid)
     if (bytesRecibidos <= 0)
     {
         // El otro lado cerró la conexión o hubo un error
-        log_info(logger_cpu,"La conexión fue cerrada por kernel o hubo un error.");
+        log_info(logger_cpu,"No llego ninguna interrupcion a CPU");
         free(valoresSerializados->buffer);
         free(valoresSerializados);
         return NULL;
