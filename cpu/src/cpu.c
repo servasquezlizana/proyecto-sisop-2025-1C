@@ -209,13 +209,15 @@ void ejecutar_operacion_write_read(char* direccion_logica, char* datos, char* ta
     {   
         int potencia = (int)pow(cant_entradas_tabla, (cant_niveles - X));
         indice = (int)floor(nro_pagina / potencia);
-        string_append(&direccion_logica_char, string_itoa(indice % cant_entradas_tabla));
+        char* nivel = string_itoa(indice % cant_entradas_tabla);
+        string_append(&direccion_logica_char, nivel);
         string_append(&direccion_logica_char, "/");
         indice = 0;
+        free(nivel);
     }
     
     char* desplazamiento_char = string_itoa(desplazamiento);
-    string_append(&direccion_logica_char, string_itoa(desplazamiento));
+    string_append(&direccion_logica_char, desplazamiento_char);
     free(desplazamiento_char);
 
     char* marco_str = string_new();
@@ -237,7 +239,7 @@ void ejecutar_operacion_write_read(char* direccion_logica, char* datos, char* ta
             }
         }else { // TLB MISS
             log_info(logger_obligatorio_cpu, "PID: %d - TLB MISS - Pagina: %d", pid_pc->pid, nro_pagina);
-            enviarPaqueteMemoria(fd_conexion_server_memoria, MARCO, direccion_logica_char, NULL, NULL);
+            enviarPaqueteMemoria(fd_conexion_server_memoria, MARCO, pid_pc->pid, direccion_logica_char, NULL);
             marco_str = (char*)recibirPaqueteMemoria(fd_conexion_server_memoria);
             
             //Actualizar TLB    
@@ -533,7 +535,6 @@ void enviarPaqueteMemoria(int fd_conexion, int instruccion, void* valoresAEnviar
         desplazamiento += sizeof(uint32_t);
         memcpy(buffer->stream + desplazamiento, direccion_logica, direccion_logica_length);
         desplazamiento += direccion_logica_length;
-        free(direccion_logica);
         break;
 
     case ACTUALIZAR_MEM: //ACA ENVIO PID, MARCO Y EL CONTENIDO DE UNA PAGINA COMPLETA
