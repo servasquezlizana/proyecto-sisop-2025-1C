@@ -239,7 +239,7 @@ void ejecutar_operacion_write_read(char* direccion_logica, char* datos, char* ta
             }
         }else { // TLB MISS
             log_info(logger_obligatorio_cpu, "PID: %d - TLB MISS - Pagina: %d", pid_pc->pid, nro_pagina);
-            enviarPaqueteMemoria(fd_conexion_server_memoria, MARCO, pid_pc->pid, direccion_logica_char, NULL);
+            enviarPaqueteMemoria(fd_conexion_server_memoria, MARCO, &(pid_pc->pid), direccion_logica_char, NULL);
             marco_str = (char*)recibirPaqueteMemoria(fd_conexion_server_memoria);
             
             //Actualizar TLB    
@@ -345,7 +345,8 @@ void ejecutar_operacion_write_read(char* direccion_logica, char* datos, char* ta
         }else if(caso == WRITE){
             log_info(logger_obligatorio_cpu, "## %s ## PID: %d - Acción: ESCRITURA - Dirección Física: %s - Valor: %s", identificador, pid_pc->pid, df_log, datos);
             enviarPaqueteMemoria(fd_conexion_server_memoria, W_MEM, &(pid_pc->pid), df_log, datos);
-            recibirOK(fd_conexion_server_memoria);
+            void* OKKk = recibirPaqueteMemoria(fd_conexion_server_memoria);
+            free(OKKk);
 
         }
     }
@@ -374,7 +375,8 @@ static void escribir_pagina_sucia_a_memoria(int indice_victima)
         
         // Aquí asumimos que tienes un opcode ACTUALIZAR_PAG_COMPLETA que espera PID, marco y contenido.
         enviarPaqueteMemoria(fd_conexion_server_memoria, ACTUALIZAR_MEM, &(pid_pc->pid), &(cache_memoria[indice_victima].marco), cache_memoria[indice_victima].contenido);
-        recibirOK(fd_conexion_server_memoria); // Esperar confirmación
+        void* OKKk = recibirPaqueteMemoria(fd_conexion_server_memoria);
+        free(OKKk); // Esperar confirmación
     }
 return;
 }
@@ -779,6 +781,8 @@ void* recibirPaqueteMemoria(int unSocket)
 
         valores = marco_str;
         break;
+    case OK:
+        break;
     }
 
     free(valoresSerializados->buffer->stream);
@@ -811,7 +815,7 @@ void chequeoInterrupcion(int pid)
         log_info(logger_cpu,"No llego ninguna interrupcion a CPU");
         free(valoresSerializados->buffer);
         free(valoresSerializados);
-        return NULL;
+        return;
     }
 
     recv(fd_conexion_server_interrupt, &(valoresSerializados->buffer->size), sizeof(uint32_t), MSG_WAITALL);
