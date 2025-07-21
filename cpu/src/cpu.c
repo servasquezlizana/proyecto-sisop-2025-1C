@@ -182,9 +182,9 @@ void decodeExecute(char* cmdLine)
             break;
         default:
             log_info(logger_obligatorio_cpu, "## %s ## PID: %d - Ejecutando: %s - %s", identificador, pid_pc->pid, cmd[0], cmd[1]);
+            if(instr_code != EXIT) pid_pc->pc++;
             enviarPaqueteKernel(fd_conexion_server_dispatch, SYSCALL, cmdLine);
             ciclo = 0;
-            if(instr_code != EXIT) pid_pc->pc++;
             break;
     }
     string_array_destroy(cmd);
@@ -591,9 +591,11 @@ void enviarPaqueteKernel(int fd_conexion, int instruccion, void* valoresAEnviar)
         case SYSCALL:
             char* cmdLine = (char*)valoresAEnviar;
             int cmdLine_length = strlen(cmdLine);
-            buffer->size = 2 * sizeof(uint32_t) + cmdLine_length;
+            buffer->size = 3 * sizeof(uint32_t) + cmdLine_length;
             buffer->stream = malloc(buffer->size);
             memcpy(buffer->stream + desplazamiento, &(pid_pc->pid), sizeof(uint32_t));
+            desplazamiento += sizeof(uint32_t);
+            memcpy(buffer->stream + desplazamiento, &(pid_pc->pc), sizeof(uint32_t));
             desplazamiento += sizeof(uint32_t);
             memcpy(buffer->stream + desplazamiento, &cmdLine_length, sizeof(uint32_t));
             desplazamiento += sizeof(uint32_t);

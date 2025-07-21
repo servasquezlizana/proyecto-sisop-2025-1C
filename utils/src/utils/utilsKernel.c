@@ -526,8 +526,11 @@ void* atender_dispatch(void* ptr_socket) {
                 }
 
                 case SYSCALL: {
-                    int pid, linea_length;
+                    int pid, pc, linea_length;
                     memcpy(&pid, streamAux, sizeof(int));
+                    streamAux += sizeof(int);
+
+                    memcpy(&pc, streamAux, sizeof(int));
                     streamAux += sizeof(int);
 
                     memcpy(&linea_length, streamAux, sizeof(int));
@@ -538,6 +541,9 @@ void* atender_dispatch(void* ptr_socket) {
                     linea[linea_length] = '\0';
 
                     pcb* p = buscar_y_remover_de_exec(pid);
+
+                    p->pc = pc;
+
                     if (!p) {
                         log_error(logger_kernel, "No se encontró el PCB en EXEC para PID %d", pid);
                         free(linea);
