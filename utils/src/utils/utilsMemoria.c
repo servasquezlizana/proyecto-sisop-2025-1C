@@ -970,7 +970,7 @@ t_entrada_pagina* buscar_entrada_pagina(int pid, char** tokens) {
     }
 
     // Accedemos a la tabla de páginas final
-    int entrada_idx = atoi(tokens[config_data_memoria.CANTIDAD_NIVELES]);
+    int entrada_idx = atoi(tokens[config_data_memoria.CANTIDAD_NIVELES - 1]);
     if (entrada_idx >= list_size(actual->contenido.entradas_pagina)) {
         pthread_mutex_unlock(&tabla_mxt);
         log_error(logger_memoria, "PID %d - Índice de página fuera de rango: %d", pid, entrada_idx);
