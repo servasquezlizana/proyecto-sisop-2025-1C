@@ -742,7 +742,7 @@ void recibir_lectura_memoria(int socket, t_paquete_CPU* paquete) {
     // Deserialización
     // Deserialización
     int desplazamiento = 0;
-    paquete->buffer->stream = malloc(paquete->buffer->size);
+    //paquete->buffer->stream = malloc(paquete->buffer->size);
 
     // 1. PID (int)
     memcpy(&pid, paquete->buffer->stream + desplazamiento, sizeof(int));
@@ -768,17 +768,20 @@ void recibir_lectura_memoria(int socket, t_paquete_CPU* paquete) {
     tamanio_str[tam_len] = '\0';
 
     // Parsear strings a int
-    direccion_fisica = atoi(direccion_fisica_str);
     tamanio = atoi(tamanio_str);
 
-    free(direccion_fisica_str);
-    free(tamanio_str);
+    // Parsear dirección física: "5/3"
+    int marco, desplazamiento_memoria;
+    sscanf(direccion_fisica_str, "%d/%d", &marco, &desplazamiento_memoria);
+    direccion_fisica = marco * config_data_memoria.TAM_PAGINA + desplazamiento_memoria;
 
     // Validación de rango
     if (direccion_fisica + tamanio > config_data_memoria.TAM_MEMORIA) {
-        log_error(logger_memoria, "PID %d intento de lectura fuera de rango!", pid);
-        return;
+        log_error(logger_memoria, "PID %d intento de escritura fuera de rango!", pid);
     }
+
+    free(direccion_fisica_str);
+    free(tamanio_str);
 
     // Leer de memoria
     char* contenido = malloc(tamanio + 1);

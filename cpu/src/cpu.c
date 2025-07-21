@@ -202,7 +202,6 @@ void ejecutar_operacion_write_read(char* direccion_logica, char* datos, char* ta
     nro_pagina = (int)floor(direccion_logica_int / tam_pags);
     desplazamiento = (int)floor(direccion_logica_int % tam_pags);
 
-    tlb* entrada_tlb = NULL;
     char* direccion_logica_char = string_new();
 
     for (size_t X = 1; X <= cant_niveles; X++)
@@ -228,7 +227,7 @@ void ejecutar_operacion_write_read(char* direccion_logica, char* datos, char* ta
         if (entrada_en_tlb != NULL) // TLB HIT
         {
             log_info(logger_obligatorio_cpu, "PID: %d - TLB HIT - Pagina: %d", pid_pc->pid, nro_pagina);
-            marco_str = string_duplicate(entrada_tlb->marco);
+            marco_str = string_duplicate(entrada_en_tlb->marco);
             if (!strcmp(reemplazo_tlb, "LRU")) {
                 bool _has_page(void* ptr) {
                     tlb* entry = (tlb*) ptr;
