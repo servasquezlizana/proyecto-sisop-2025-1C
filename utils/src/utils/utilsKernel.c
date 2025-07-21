@@ -122,6 +122,16 @@ void inicializar_colas_planificacion() {
     cola_exit = list_create();
 }
 
+// Inicializa la lista de dispositivos io
+void inicializar_lista_dispositivos_io(){
+    dispositivos_io = list_create();
+}
+
+// Inicializa el mutex para la lista de dispositivos io
+void inicializar_lista_mutex_dispositivos_io(){
+    pthread_mutex_init(&mutex_lista_dispositivos_io, NULL);
+}
+
 // Inicializa los mutex de las colas principales
 void inicializar_colas_mutex_planificacion(){
     pthread_mutex_init(&mutex_cola_new, NULL);
@@ -146,6 +156,11 @@ void destruir_colas_mutex_planificacion(){
     pthread_mutex_destroy(&mutex_cola_ready);
     pthread_mutex_destroy(&mutex_cola_suspended_ready);
 } 
+
+void destruir_lista_y_mutex_dispositivos_io(){
+    pthread_mutex_destroy(&mutex_lista_dispositivos_io);
+    list_destroy_and_destroy_elements(dispositivos_io, free);
+}
 
 // Libera los semáforos utilizados
 void destruir_semaforos(){
@@ -310,13 +325,15 @@ void* planificador_largo_plazo(void* arg) {
         pthread_mutex_unlock(&mutex_cola_suspended_ready);
 
         // Algoritmo FIFO
-        pthread_mutex_lock(&mutex_cola_new);
+        
         if (strcmp(config.ALGORITMO_INGRESO_A_READY, "FIFO") == 0) {
+            pthread_mutex_lock(&mutex_cola_new);
             if (!list_is_empty(cola_new)) {
                 pcb* p = list_get(cola_new, 0);
                 if (memoria_disponible(p->pid, p->memoria_requerida)) {
                     list_remove(cola_new, 0);
                     pthread_mutex_unlock(&mutex_cola_new);
+
                     pthread_mutex_lock(&mutex_cola_ready);
                     mover_proceso(NULL, cola_ready, p, READY);
                     verificar_desalojo_srt(p);
@@ -331,6 +348,7 @@ void* planificador_largo_plazo(void* arg) {
         }
         // Algoritmo "proceso más chico primero"
         if (strcmp(config.ALGORITMO_INGRESO_A_READY, "PROCESO_MAS_CHICO_PRIMERO") == 0) {
+            pthread_mutex_lock(&mutex_cola_new);
             while (!list_is_empty(cola_new)) {
                 int index_min = -1;
                 pcb* pcb_min = NULL;
@@ -347,12 +365,13 @@ void* planificador_largo_plazo(void* arg) {
                     break;
                 list_remove(cola_new, index_min);
                 pthread_mutex_unlock(&mutex_cola_new);
+
                 pthread_mutex_lock(&mutex_cola_ready);
                 mover_proceso(NULL, cola_ready, pcb_min, READY);
                 verificar_desalojo_srt(pcb_min);
                 pthread_mutex_unlock(&mutex_cola_ready);
                 sem_post(&sem_procesos_en_ready);
-                pthread_mutex_lock(&mutex_cola_new);
+                pthread_mutex_lock(&mutex_cola_new); //volver a tomarlo para otro ciclo
             }
             pthread_mutex_unlock(&mutex_cola_new);
         }
@@ -533,12 +552,18 @@ void* atender_dispatch(void* ptr_socket) {
                         char* dispositivo = partes[1];
                         int tiempo = atoi(partes[2]);
 
-                        if (!existe_io(dispositivo)) {
+                        t_dispositivo_io* dispositivo_io = buscar_dispositivo_io(dispositivo);
+
+                        if (!dispositivo_io) {
                             log_error(logger_kernel, "## (%d) - Dispositivo IO '%s' no existe. Proceso finalizado.", pid, dispositivo);
+                            
                             cambiar_estado(p, EXIT);
                             list_add(cola_exit, p);
+
+                            // también liberar estructuras de la cola de procesos esperando por ese io
+                            
                         } else {
-                            bloquear_por_io(p, dispositivo, tiempo);
+                            bloquear_por_io(p, dispositivo_io, tiempo);
                         }
 
                     } else if (strcmp(partes[0], "DUMP_MEMORY") == 0) {
@@ -617,53 +642,62 @@ void* atender_interrupt(void* ptr_socket) {
     return NULL;
 }
 
-// Handler de IO: gestiona solicitudes de IO y desbloqueo de procesos
+// Handler de IO: gestiona solicitudes de IO (POR AHORA ES UN DISPOSITIVO SOLO --> CAMBIAR ESO)
 void* atender_io(void* ptr_socket) {
     int server_io = *(int*)ptr_socket;
     cliente_io_global = esperar_cliente(server_io, logger_kernel);
-    recibirHandshake(IO_SOLICITUD, 1, cliente_io_global);
+    enviarHandshake(4, 1, cliente_io_global);
     log_info(logger_kernel, "Conexión recibida de IO: socket %d", cliente_io_global);
 
+    // Recibir el nombre del dispositivo
+    char* nombreDispositivo = recibir_mensaje_de_io(cliente_io_global, logger_kernel);
+    log_info(logger_kernel, "Recibi nombre del dispositivo: %s", nombreDispositivo);
 
-    while (1) {
-        t_operaciones_kernel_io cod_op;
-        int bytes = recv(cliente_io_global, &cod_op, sizeof(t_operaciones_kernel_io), MSG_WAITALL);
-        if (bytes <= 0) break;
-        if (cod_op == IO_SOLICITUD) {
-            int pid, sleeping_time;
-            pcb* proceso = NULL;
-            recv(cliente_io_global, &pid, sizeof(int), MSG_WAITALL);
-            recv(cliente_io_global, &sleeping_time, sizeof(int), MSG_WAITALL);
-            log_info(logger_kernel, "## (%d) - Bloqueado por IO: %s", pid, "DISPOSITIVO_IO");
-            pthread_mutex_lock(&mutex_cola_blocked);
-            proceso = buscar_y_remover_de_lista_por_pid(cola_blocked, pid);
-            pthread_mutex_unlock(&mutex_cola_blocked);
-            if (proceso != NULL) {
-                pthread_mutex_lock(&mutex_cola_ready);
-                mover_proceso(NULL, cola_ready, proceso, READY);
-                verificar_desalojo_srt(proceso);
-                pthread_mutex_unlock(&mutex_cola_ready);
-                sem_post(&sem_procesos_en_ready);
-                log_info(logger_kernel, "## (%d) - Desbloqueado de IO, pasa a READY", pid);
-                continue;
-            }
-            pthread_mutex_lock(&mutex_cola_suspended_blocked);
-            proceso = buscar_y_remover_de_lista_por_pid(cola_suspended_blocked, pid);
-            pthread_mutex_unlock(&mutex_cola_suspended_blocked);
-            if (proceso != NULL) {
-                pthread_mutex_lock(&mutex_cola_suspended_ready);
-                mover_proceso(NULL, cola_suspended_ready, proceso, SUSPENDED_READY);
-                pthread_mutex_unlock(&mutex_cola_suspended_ready);
-                sem_post(&sem_procesos_en_new_o_suspended_ready);
-                log_info(logger_kernel, "## (%d) - Desbloqueado de IO, pasa a SUSPENDED_READY", pid);
-                continue;
-            }
-            log_error(logger_kernel, "## (%d) - No se encontró el proceso en BLOCKED ni SUSPENDED_BLOCKED", pid);
-        }
-    }
+    // Guardar el dispositivo en la lista
+    t_dispositivo_io* disp = malloc(sizeof(t_dispositivo_io));
+    disp->nombre = nombreDispositivo;
+    disp->socket = cliente_io_global;
+    disp->ocupado = false;     //por default el dispositivo no esta ocupado
+    disp->cola_espera = list_create();
+    pthread_mutex_init(&disp->mutex, NULL);
+
+    pthread_mutex_lock(&mutex_lista_dispositivos_io);
+    list_add(dispositivos_io, disp);
+    pthread_mutex_unlock(&mutex_lista_dispositivos_io);
+
+    log_info(logger_kernel, "Registrado dispositivo IO: %s (socket %d)", nombreDispositivo, cliente_io_global);
+
+    
     return NULL;
 }
 
+char* recibir_mensaje_de_io(int socket_cliente, t_log * unLogger){ // respeta protocolo de comunicación (op_code + size + stream) del paquete
+    int cod_op;
+    int size;
+
+    // Leer op_code (lo descartás, pero necesitás leerlo para no desalinear el stream)
+    if (recv(socket_cliente, &cod_op, sizeof(int), MSG_WAITALL) <= 0) {
+        log_error(unLogger, "Fallo al recibir op_code");
+        return NULL;
+    }
+
+    // Leer tamaño del buffer
+    if (recv(socket_cliente, &size, sizeof(int), MSG_WAITALL) <= 0) {
+        log_error(unLogger, "Fallo al recibir size del buffer");
+        return NULL;
+    }
+
+    // Leer el contenido (char* mensaje)
+    char* buffer = malloc(size);
+    if (recv(socket_cliente, buffer, size, MSG_WAITALL) <= 0) {
+        log_error(unLogger, "Fallo al recibir el contenido del mensaje");
+        free(buffer);
+        return NULL;
+    }
+
+    log_info(unLogger, "Mensaje recibido: %s", buffer);
+    return buffer;
+}
 
 // FUNCIONES AUXILIARES DE INSTRUCCIONES Y IO
 
@@ -679,22 +713,182 @@ char* obtener_instruccion(pcb* p, int linea) {
 }
 
 // Verifica si el dispositivo IO existe
-bool existe_io(char* nombre) {
-    return strcmp(nombre, "DISPOSITIVO_IO") == 0;
+t_dispositivo_io* buscar_dispositivo_io(char* nombre) {
+    pthread_mutex_lock(&mutex_lista_dispositivos_io);
+    for (int i = 0; i < list_size(dispositivos_io); i++) {
+        t_dispositivo_io* d = list_get(dispositivos_io, i);
+        if (strcmp(d->nombre, nombre) == 0) {
+            pthread_mutex_unlock(&mutex_lista_dispositivos_io);
+            return d;
+        }
+    }
+    pthread_mutex_unlock(&mutex_lista_dispositivos_io);
+    return NULL;
 }
 
-// Bloquea el proceso por IO y lo agrega a la cola BLOCKED
-void bloquear_por_io(pcb* p, char* dispositivo, int tiempo) {
-    cambiar_estado(p, BLOCKED);
+// Bloquea el proceso por IO y lo agrega a la cola BLOCKED (si esta ocupado lo manda a una lista de espera de ese io, si no le manda pid y sleepingtime)
+void bloquear_por_io(pcb* p, t_dispositivo_io* disp, int tiempo) {
+
+    pthread_mutex_lock(&disp->mutex);
+
+    if (!disp->ocupado) {
+        disp->ocupado = true;
+        p->tiempo_io = tiempo;
+        list_add(disp->cola_espera, p);
+
+        // Mover el proceso a BLOCKED
+        pthread_mutex_lock(&mutex_cola_blocked);
+        mover_proceso(NULL, cola_blocked, p, BLOCKED);
+        pthread_mutex_unlock(&mutex_cola_blocked);
+        sem_post(&sem_procesos_en_blocked);
+        log_info(logger_kernel, "## (%d) - Bloqueado en IO %s por %dms", p->pid, disp->nombre, tiempo);
+        log_info(logger_kernel, "## (%d) - Dispositivo '%s' está libre. Enviando a IO %dms", p->pid, disp->nombre, tiempo);
+
+        // Enviarle cod_op, pid y sleepingtime
+        t_operaciones_kernel_io cod_op = IO_SOLICITUD;
+        int socket_io = disp->socket;
+        if (socket_io < 0) {
+            log_error(logger_kernel, "No se encontró socket para dispositivo %s", disp->nombre);
+            return;
+        }
+        send(socket_io, &cod_op, sizeof(int), 0);
+        send(socket_io, &p->pid, sizeof(int), 0);
+        send(socket_io, &p->tiempo_io, sizeof(int), 0);
+
+        //creo hilo detach que espere la respuesta de io (pid) de fin de io o desconexion y ademas replanifique blocked->ready y suspendedblocked->suspendedready
+        t_args_io* args_hilo = malloc(sizeof(t_args_io));
+        args_hilo->socket_io = socket_io;
+        args_hilo->pid = p->pid;
+        args_hilo->dispositivo = disp;
+
+        pthread_t hilo_respuesta;
+        int err = pthread_create(&hilo_respuesta, NULL, hilo_esperar_respuesta_io, args_hilo);
+        if (err != 0) {
+            log_error(logger_kernel, "Error al crear hilo de respuesta IO: %s", strerror(err));
+            free(args_hilo);
+            pthread_mutex_unlock(&disp->mutex);
+            return;
+        }
+        pthread_detach(hilo_respuesta);
+    
+    } else {
+
+        // El dispositivo está ocupado, encolamos el proceso
+        list_add(disp->cola_espera, p);
+
+        pthread_mutex_lock(&mutex_cola_blocked);
+        mover_proceso(NULL, cola_blocked, p, BLOCKED);
+        pthread_mutex_unlock(&mutex_cola_blocked);
+
+        log_info(logger_kernel, "## (%d) - Dispositivo '%s' ocupado. Proceso encolado esperando", p->pid, disp->nombre);
+    }
+
+    pthread_mutex_unlock(&disp->mutex);
+    
+}
+
+
+void* hilo_esperar_respuesta_io(void* args) {
+    t_args_io* datos = (t_args_io*) args;
+    int socket_io = datos->socket_io;
+    int pid_esperado = datos->pid;
+    t_dispositivo_io* disp = datos->dispositivo;
+    free(datos);
+
+    int pid_recibido;
+    ssize_t res = recv(socket_io, &pid_recibido, sizeof(int), MSG_WAITALL); //espera el pid del proceso que termino de hacer i/o
+    
+    if (res <= 0) {
+        log_error(logger_kernel, "Error al recibir PID de fin de IO en socket %d", socket_io);
+        return NULL;
+    }
+
+    if (pid_recibido != pid_esperado) {
+        log_warning(logger_kernel, "PID recibido %d no coincide con el esperado %d", pid_recibido, pid_esperado);
+    }
+    
+    log_info(logger_kernel,"Hubo FIN de IO del PID %d", pid_recibido);
+
+    pcb* proceso = NULL;
+
+    // buscar el proceso en la cola blocked
     pthread_mutex_lock(&mutex_cola_blocked);
-    list_add(cola_blocked, p);
+    proceso = buscar_y_remover_de_lista_por_pid(cola_blocked, pid_recibido);
     pthread_mutex_unlock(&mutex_cola_blocked);
-    t_operaciones_kernel_io cod_op = IO_SOLICITUD;
-    send(cliente_io_global, &cod_op, sizeof(int), 0);
-    send(cliente_io_global, &p->pid, sizeof(int), 0);
-    send(cliente_io_global, &tiempo, sizeof(int), 0);
-    sem_post(&sem_procesos_en_blocked);
-    log_info(logger_kernel, "## (%d) - Bloqueado en IO %s por %dms", p->pid, dispositivo, tiempo);
+    if (proceso != NULL) {
+        pthread_mutex_lock(&mutex_cola_ready);
+        mover_proceso(NULL, cola_ready, proceso, READY);
+        pthread_mutex_unlock(&mutex_cola_ready);
+        sem_post(&sem_procesos_en_ready);
+        
+        return NULL;
+    }
+
+    //buscar el proceso en la cola suspended_blocked
+    pthread_mutex_lock(&mutex_cola_suspended_blocked);
+    proceso = buscar_y_remover_de_lista_por_pid(cola_suspended_blocked, pid_recibido);
+    pthread_mutex_unlock(&mutex_cola_suspended_blocked);
+    if (proceso != NULL) {
+        pthread_mutex_lock(&mutex_cola_suspended_ready);
+        mover_proceso(NULL, cola_suspended_ready, proceso, SUSPENDED_READY);
+        pthread_mutex_unlock(&mutex_cola_suspended_ready);
+        sem_post(&sem_procesos_en_new_o_suspended_ready);
+        
+        return NULL;
+    }
+
+    log_error(logger_kernel, "## (%d) - No se encontró el proceso en BLOCKED ni SUSPENDED_BLOCKED", pid_recibido);
+    
+    // avisar que el dispositivo esta desocupado
+    pthread_mutex_lock(&disp->mutex);
+    disp->ocupado = false;
+
+    if (!list_is_empty(disp->cola_espera)) {
+        pcb* siguiente = list_remove(disp->cola_espera, 0);
+        log_info(logger_kernel, "Desencolando proceso %d para usar el dispositivo %s", siguiente->pid, disp->nombre);
+        disp->ocupado = true;
+
+        // Enviar a IO 
+        t_operaciones_kernel_io cod_op = IO_SOLICITUD;
+        int socket_io = disp->socket;
+        if (socket_io < 0) {
+            log_error(logger_kernel, "No se encontró socket para dispositivo %s", disp->nombre);
+            pthread_mutex_unlock(&disp->mutex);
+            return NULL;
+        }
+        
+        if (!siguiente) return NULL;
+        
+        send(socket_io, &cod_op, sizeof(int), 0);
+        send(socket_io, &siguiente->pid, sizeof(int), 0);
+        send(socket_io, &siguiente->tiempo_io, sizeof(int), 0);
+
+        // Crear nuevo hilo
+        t_args_io* nuevos_datos = malloc(sizeof(t_args_io));
+        nuevos_datos->socket_io = disp->socket;
+        nuevos_datos->pid = siguiente->pid;
+        nuevos_datos->dispositivo = disp;
+
+        pthread_t hilo;
+        int err = pthread_create(&hilo, NULL, hilo_esperar_respuesta_io, nuevos_datos);
+        if (err != 0) {
+            log_error(logger_kernel, "Error al crear hilo de respuesta IO: %s", strerror(err));
+            free(args_hilo);
+            pthread_mutex_unlock(&disp->mutex);
+            return;
+        }
+        pthread_detach(hilo);
+        
+    }
+
+    pthread_mutex_unlock(&disp->mutex);
+
+    return NULL;
+
+}
+
+bool existe_io(char* nombre) {
+    return buscar_dispositivo_io(nombre) != NULL;
 }
 
 // Realiza un dump de memoria para el proceso

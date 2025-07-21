@@ -1,11 +1,11 @@
 #include <utils/utilsIO.h>
 
 int main(int argc, char* argv[]) {
-    //nombre = argv[1];
-    nombre = "DISCO";
+    nombre = argv[1];
+    //nombre = "DISCO";
     iniciar_parametros_globales();
     iniciar_conexion_kernel();
-    while(1) peticion_kernel();
+    while (peticion_kernel()); // Para cortar automáticamente el ciclo cuando el kernel se desconecta.
     terminar_programa();
     return EXIT_SUCCESS;
 }
@@ -23,45 +23,53 @@ void iniciar_parametros_globales()
 void iniciar_conexion_kernel()
 {
     pthread_t hilo_kernel;
-	pthread_create(&hilo_kernel, NULL, (void*)canal_kernel, NULL);
+	pthread_create(&hilo_kernel, NULL, canal_kernel, NULL);
     pthread_join(hilo_kernel, NULL);
 }
 
-void canal_kernel()
+void* canal_kernel(void* arg)
 {
     fd_conexion_server_kernel = crear_conexion(ip_kernel, puerto_kernel, logger_io, "KERNEL");
     recibirHandshake(1, 4, fd_conexion_server_kernel);
     enviar_mensaje(nombre, fd_conexion_server_kernel, logger_io);
+    return NULL;
 }
 
-void peticion_kernel()
+bool peticion_kernel()
 {
-    t_paquete* valoresSerializados = malloc(sizeof(t_paquete));
-    valoresSerializados->buffer = malloc(sizeof(t_buffer));
+    int cod_op, pid, sleeping_time;
 
-    recv(fd_conexion_server_kernel, &(valoresSerializados->codigo_operacion), sizeof(int), MSG_WAITALL);
+    ssize_t res = recv(fd_conexion_server_kernel, &cod_op, sizeof(int), MSG_WAITALL);
+    if (res == 0) {
+        log_warning(logger_io, "El kernel cerró la conexión (socket cerrado).");
+        return false;
+    } else if (res < 0) {
+        log_error(logger_io, "Error al recibir cod_op del kernel");
+        return false;
+    }
+    log_info(logger_io, "Código de operación recibido: %d", cod_op);
 
-    valoresSerializados->buffer->stream = malloc(valoresSerializados->buffer->size);
+    if (recv(fd_conexion_server_kernel, &pid, sizeof(int), MSG_WAITALL) <= 0) {
+        log_error(logger_io, "Error al recibir PID del kernel.");
+        return false;
+    }
+    log_info(logger_io, "PID recibido: %d", pid);
 
-    recv(fd_conexion_server_kernel, &(valoresSerializados->buffer->size), sizeof(uint32_t), MSG_WAITALL);
+    if (recv(fd_conexion_server_kernel, &sleeping_time, sizeof(int), MSG_WAITALL) <= 0) {
+        log_error(logger_io, "Error al recibir tiempo de espera del kernel.");
+        return false;
+    }
+    log_info(logger_io, "Tiempo de espera recibido: %d ms", sleeping_time);
 
-    void* streamAux = valoresSerializados->buffer->stream;
-
-    int pid = 0, sleeping_time = 0;
-    memcpy(&pid, streamAux, sizeof(int));
-    streamAux += sizeof(int);
-    memcpy(&sleeping_time, streamAux, sizeof(int));
     log_info(logger_obligatorio_io, "## PID: %d - Inicio de IO - Tiempo: %d", pid, sleeping_time);
 
-    usleep(sleeping_time);
+    usleep(sleeping_time*1000);
 
     send(fd_conexion_server_kernel, &pid, sizeof(int), 0);
 
     log_info(logger_obligatorio_io, "## PID: %d - Fin de IO.", pid);
 
-    free(valoresSerializados->buffer->stream);
-    free(valoresSerializados->buffer);
-    free(valoresSerializados);
+    return true;
 }
 
 void terminar_programa()

@@ -51,6 +51,7 @@ typedef struct {
     int memoria_requerida;
     double estimacion_anterior;
     double ultima_rafaga_real;
+    int tiempo_io;
 } pcb;
 
 
@@ -76,8 +77,25 @@ typedef enum {
     IO_SOLICITUD = 4
 } t_operaciones_kernel_io;
 
-//usamos listas para los planificadores
+typedef struct {
+    char* nombre;
+    int socket;
+    bool ocupado;
+    t_list* cola_espera; // lista de pcb*
+    pthread_mutex_t mutex;
+} t_dispositivo_io;
 
+typedef struct {
+    int socket_io;
+    int pid;
+    t_dispositivo_io* dispositivo;
+} t_args_io;
+
+// Lista y mutex para dispositivos io
+extern t_list* dispositivos_io; // dispositivos io
+extern pthread_mutex_t mutex_lista_dispositivos_io;
+
+//usamos listas para los planificadores
 extern t_list* cola_new;                // procesos recién creados
 extern t_list* cola_ready;             // listos para ejecutar
 extern t_list* cola_exec;              // ejecutando (puede ser solo un puntero si tenés 1 CPU)
@@ -146,10 +164,18 @@ void* atender_interrupt(void* ptr_socket);
 void* atender_io(void* ptr_socket);
 void verificar_desalojo_srt(pcb* recien_llegado);
 char* obtener_instruccion(pcb* p, int linea);
+void inicializar_lista_dispositivos_io();
+void inicializar_lista_mutex_dispositivos_io();
+void destruir_lista_y_mutex_dispositivos_io();
+int socket_de_dispositivo(char* nombre);
+char* recibir_mensaje_de_io(int socket_cliente, t_log * unLogger);
+void* hilo_esperar_respuesta_io(void* args);
+void test_syscall_io_manual();
+t_dispositivo_io* buscar_dispositivo_io(char* nombre);
 
 
 bool existe_io(char* nombre);
-void bloquear_por_io(pcb* p, char* dispositivo, int tiempo);
+void bloquear_por_io(pcb* p, t_dispositivo_io* disp, int tiempo);
 bool dump_memoria(int pid);
 void crear_nuevo_proceso(char* archivo, int tamanio);
 char* leer_pseudocodigo(const char* path);
