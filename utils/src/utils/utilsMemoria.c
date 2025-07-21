@@ -955,12 +955,8 @@ t_entrada_pagina* buscar_entrada_pagina(int pid, char** tokens) {
 
 
     for (int i = 0; i < config_data_memoria.CANTIDAD_NIVELES - 1; i++) {
-        int idx = atoi(tokens[i + 1]);
-        if (idx >= list_size(actual->contenido.tablas_hijas)) {
-            pthread_mutex_unlock(&tabla_mxt);
-            log_error(logger_memoria, "PID %d - Índice fuera de rango en nivel %d: %d", pid, i + 1, idx);
-            return NULL;
-        }
+        int idx = atoi(tokens[i]);
+        log_info(logger_memoria, "PID %d token %d", pid, idx);
 
         actual = list_get(actual->contenido.tablas_hijas, idx);
         if (!actual) {
@@ -1071,16 +1067,19 @@ void recibir_actualizar_memoria(int socket, t_paquete_CPU* paquete) {
     // Recibir paquete
 
     int desplazamiento = 0;
-    paquete->buffer->stream = malloc(paquete->buffer->size);
+    //paquete->buffer->stream = malloc(paquete->buffer->size);
     // PID
     int pid;
     memcpy(&pid, paquete->buffer->stream + desplazamiento, sizeof(int));
     desplazamiento += sizeof(int);
+    
+    log_info(logger_memoria, " PID: %d", pid);
 
     // Marco (int directo)
     int marco;
     memcpy(&marco, paquete->buffer->stream + desplazamiento, sizeof(int));
     desplazamiento += sizeof(int);
+    log_info(logger_memoria, " MARCO: %d", marco);
 
     // Longitud del contenido (int)
     int contenido_len;
