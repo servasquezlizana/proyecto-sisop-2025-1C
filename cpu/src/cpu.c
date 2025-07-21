@@ -400,25 +400,38 @@ static int find_victim_clock()
 
 // Encuentra una víctima usando el algoritmo CLOCK-M.
 static int find_victim_clock_m() {
-    // Primera vuelta: buscando (R=0, M=0)
-    for (int i = 0; i < entradas_cache; i++) {
-        if (cache_memoria[puntero_clock].R == 0 && cache_memoria[puntero_clock].M == 0) {
-            int indice_victima = puntero_clock;
-            puntero_clock = (puntero_clock + 1) % entradas_cache;
-            return indice_victima;
-        }
-        puntero_clock = (puntero_clock + 1) % entradas_cache;
-    }
+    while (1) { // Bucle eterno que garantiza encontrar una víctima
 
-    // Segunda vuelta: buscando (R=0, M=1) y poniendo R=0
-    while(1) {
-        if (cache_memoria[puntero_clock].R == 0 && cache_memoria[puntero_clock].M == 1) {
-             int indice_victima = puntero_clock;
-            puntero_clock = (puntero_clock + 1) % entradas_cache;
-            return indice_victima;
+        // --- PASADA 1: Buscando (R=0, M=0) ---
+        // Damos una vuelta completa buscando la víctima ideal.
+        for (int i = 0; i < entradas_cache; i++) {
+            if (cache_memoria[puntero_clock].R == 0 && cache_memoria[puntero_clock].M == 0) {
+                int indice_victima = puntero_clock;
+                puntero_clock = (puntero_clock + 1) % entradas_cache;
+                return indice_victima;
+            }
+            puntero_clock = (puntero_clock + 1) % entradas_cache; // Avanzar el puntero
         }
-        cache_memoria[puntero_clock].R = 0;
-        puntero_clock = (puntero_clock + 1) % entradas_cache;
+
+        // Si llegamos aquí, la Pasada 1 falló. No hay ninguna (0,0).
+
+        // --- PASADA 2: Buscando (R=0, M=1) y limpiando bits R ---
+        // Damos otra vuelta completa.
+        for (int i = 0; i < entradas_cache; i++) {
+            if (cache_memoria[puntero_clock].R == 0 && cache_memoria[puntero_clock].M == 1) {
+                int indice_victima = puntero_clock;
+                puntero_clock = (puntero_clock + 1) % entradas_cache;
+                return indice_victima;
+            }
+            // Si no es la víctima, le damos su segunda oportunidad.
+            cache_memoria[puntero_clock].R = 0;
+            puntero_clock = (puntero_clock + 1) % entradas_cache; // Avanzar el puntero
+        }
+
+        // Si llegamos aquí, la Pasada 2 también falló en encontrar una (0,1) en la primera vuelta.
+        // PERO, ha puesto todos los bits R a 0.
+        // El bucle while(1) se repetirá, y en la siguiente "PASADA 1",
+        // encontrará garantizado una víctima (que ahora será (0,0) o (0,1)).
     }
 }
 
