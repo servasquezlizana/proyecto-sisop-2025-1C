@@ -658,7 +658,6 @@ void reanudar_proceso(int pid, int tamanio, int cliente) {
     // Guardar lista de marcos en el diccionario
     char* clave_pid = string_itoa(pid);
     dictionary_put(marcos_por_pid, clave_pid, lista_marcos);
-    free(clave_pid);
 
     log_info(logger_memoria, "PID %d reanudado correctamente con %d páginas", pid, paginas_necesarias);
     // Incrementar métrica: subidas a memoria
@@ -668,6 +667,8 @@ void reanudar_proceso(int pid, int tamanio, int cliente) {
     metricas->subidas_a_memoria++;
 }
     pthread_mutex_unlock(&metricas_mtx);
+
+    free(clave_pid);
 
 }
 // Finaliza un proceso: libera marcos, elimina entradas del diccionario, libera la tabla de paginas y limpia swap (opcional)
@@ -955,12 +956,8 @@ t_entrada_pagina* buscar_entrada_pagina(int pid, char** tokens) {
 
 
     for (int i = 0; i < config_data_memoria.CANTIDAD_NIVELES - 1; i++) {
-        int idx = atoi(tokens[i + 1]);
-        if (idx >= list_size(actual->contenido.tablas_hijas)) {
-            pthread_mutex_unlock(&tabla_mxt);
-            log_error(logger_memoria, "PID %d - Índice fuera de rango en nivel %d: %d", pid, i + 1, idx);
-            return NULL;
-        }
+        int idx = atoi(tokens[i]);
+        log_info(logger_memoria, "PID %d token %d", pid, idx);
 
         actual = list_get(actual->contenido.tablas_hijas, idx);
         if (!actual) {
@@ -1071,16 +1068,19 @@ void recibir_actualizar_memoria(int socket, t_paquete_CPU* paquete) {
     // Recibir paquete
 
     int desplazamiento = 0;
-    paquete->buffer->stream = malloc(paquete->buffer->size);
+    //paquete->buffer->stream = malloc(paquete->buffer->size);
     // PID
     int pid;
     memcpy(&pid, paquete->buffer->stream + desplazamiento, sizeof(int));
     desplazamiento += sizeof(int);
+    
+    log_info(logger_memoria, " PID: %d", pid);
 
     // Marco (int directo)
     int marco;
     memcpy(&marco, paquete->buffer->stream + desplazamiento, sizeof(int));
     desplazamiento += sizeof(int);
+    log_info(logger_memoria, " MARCO: %d", marco);
 
     // Longitud del contenido (int)
     int contenido_len;
@@ -1119,7 +1119,7 @@ void recibir_actualizar_memoria(int socket, t_paquete_CPU* paquete) {
 
     // Enviar OK
     char* ok = strdup("OK");
-    enviar_paquete_instruccion(socket, ok, ACTUALIZAR_MEM, logger_memoria, config_data_memoria.RETARDO_MEMORIA);
+    enviar_paquete_instruccion(socket, ok, OK, logger_memoria, config_data_memoria.RETARDO_MEMORIA);
 
     // Liberar memoria
     free(contenido);

@@ -209,13 +209,15 @@ void ejecutar_operacion_write_read(char* direccion_logica, char* datos, char* ta
     {   
         int potencia = (int)pow(cant_entradas_tabla, (cant_niveles - X));
         indice = (int)floor(nro_pagina / potencia);
-        string_append(&direccion_logica_char, string_itoa(indice % cant_entradas_tabla));
+        char* nivel = string_itoa(indice % cant_entradas_tabla);
+        string_append(&direccion_logica_char, nivel);
         string_append(&direccion_logica_char, "/");
         indice = 0;
+        free(nivel);
     }
     
     char* desplazamiento_char = string_itoa(desplazamiento);
-    string_append(&direccion_logica_char, string_itoa(desplazamiento));
+    string_append(&direccion_logica_char, desplazamiento_char);
     free(desplazamiento_char);
 
     char* marco_str = string_new();
@@ -237,7 +239,7 @@ void ejecutar_operacion_write_read(char* direccion_logica, char* datos, char* ta
             }
         }else { // TLB MISS
             log_info(logger_obligatorio_cpu, "PID: %d - TLB MISS - Pagina: %d", pid_pc->pid, nro_pagina);
-            enviarPaqueteMemoria(fd_conexion_server_memoria, MARCO, direccion_logica_char, NULL, NULL);
+            enviarPaqueteMemoria(fd_conexion_server_memoria, MARCO, &(pid_pc->pid), direccion_logica_char, NULL);
             marco_str = (char*)recibirPaqueteMemoria(fd_conexion_server_memoria);
             
             //Actualizar TLB    
@@ -343,7 +345,8 @@ void ejecutar_operacion_write_read(char* direccion_logica, char* datos, char* ta
         }else if(caso == WRITE){
             log_info(logger_obligatorio_cpu, "## %s ## PID: %d - Acción: ESCRITURA - Dirección Física: %s - Valor: %s", identificador, pid_pc->pid, df_log, datos);
             enviarPaqueteMemoria(fd_conexion_server_memoria, W_MEM, &(pid_pc->pid), df_log, datos);
-            recibirOK(fd_conexion_server_memoria);
+            void* OKKk = recibirPaqueteMemoria(fd_conexion_server_memoria);
+            free(OKKk);
 
         }
     }
@@ -372,7 +375,8 @@ static void escribir_pagina_sucia_a_memoria(int indice_victima)
         
         // Aquí asumimos que tienes un opcode ACTUALIZAR_PAG_COMPLETA que espera PID, marco y contenido.
         enviarPaqueteMemoria(fd_conexion_server_memoria, ACTUALIZAR_MEM, &(pid_pc->pid), &(cache_memoria[indice_victima].marco), cache_memoria[indice_victima].contenido);
-        recibirOK(fd_conexion_server_memoria); // Esperar confirmación
+        void* OKKk = recibirPaqueteMemoria(fd_conexion_server_memoria);
+        free(OKKk); // Esperar confirmación
     }
 return;
 }
@@ -533,7 +537,6 @@ void enviarPaqueteMemoria(int fd_conexion, int instruccion, void* valoresAEnviar
         desplazamiento += sizeof(uint32_t);
         memcpy(buffer->stream + desplazamiento, direccion_logica, direccion_logica_length);
         desplazamiento += direccion_logica_length;
-        free(direccion_logica);
         break;
 
     case ACTUALIZAR_MEM: //ACA ENVIO PID, MARCO Y EL CONTENIDO DE UNA PAGINA COMPLETA
@@ -778,6 +781,8 @@ void* recibirPaqueteMemoria(int unSocket)
 
         valores = marco_str;
         break;
+    case OK:
+        break;
     }
 
     free(valoresSerializados->buffer->stream);
@@ -807,10 +812,10 @@ void chequeoInterrupcion(int pid)
     if (bytesRecibidos <= 0)
     {
         // El otro lado cerró la conexión o hubo un error
-        log_info(logger_cpu,"La conexión fue cerrada por kernel o hubo un error.");
+        log_info(logger_cpu,"No llego ninguna interrupcion a CPU");
         free(valoresSerializados->buffer);
         free(valoresSerializados);
-        return NULL;
+        return;
     }
 
     recv(fd_conexion_server_interrupt, &(valoresSerializados->buffer->size), sizeof(uint32_t), MSG_WAITALL);
