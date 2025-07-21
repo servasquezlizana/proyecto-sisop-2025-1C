@@ -590,9 +590,11 @@ void enviarPaqueteKernel(int fd_conexion, int instruccion, void* valoresAEnviar)
     {
         case SYSCALL:
             char* cmdLine = (char*)valoresAEnviar;
-            buffer->size = sizeof(uint32_t) + strlen(cmdLine);
-            buffer->stream = malloc(buffer->size);
             int cmdLine_length = strlen(cmdLine);
+            buffer->size = 2 * sizeof(uint32_t) + cmdLine_length;
+            buffer->stream = malloc(buffer->size);
+            memcpy(buffer->stream + desplazamiento, &(pid_pc->pid), sizeof(uint32_t));
+            desplazamiento += sizeof(uint32_t);
             memcpy(buffer->stream + desplazamiento, &cmdLine_length, sizeof(uint32_t));
             desplazamiento += sizeof(uint32_t);
             memcpy(buffer->stream + desplazamiento, cmdLine, strlen(cmdLine));   

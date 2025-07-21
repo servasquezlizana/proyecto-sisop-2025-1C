@@ -1,8 +1,8 @@
 #include <utils/utilsIO.h>
 
 int main(int argc, char* argv[]) {
-    nombre = argv[1];
-    //nombre = "DISCO";
+    //nombre = argv[1];
+    nombre = "DISCO";
     iniciar_parametros_globales();
     iniciar_conexion_kernel();
     while (peticion_kernel()); // Para cortar automáticamente el ciclo cuando el kernel se desconecta.
