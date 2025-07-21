@@ -873,9 +873,9 @@ void* hilo_esperar_respuesta_io(void* args) {
         int err = pthread_create(&hilo, NULL, hilo_esperar_respuesta_io, nuevos_datos);
         if (err != 0) {
             log_error(logger_kernel, "Error al crear hilo de respuesta IO: %s", strerror(err));
-            free(args_hilo);
+            free(args);
             pthread_mutex_unlock(&disp->mutex);
-            return;
+            return NULL;
         }
         pthread_detach(hilo);
         
