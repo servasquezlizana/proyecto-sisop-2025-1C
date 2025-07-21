@@ -512,8 +512,6 @@ void enviarPaqueteMemoria(int fd_conexion, int instruccion, void* valoresAEnviar
         memcpy(buffer->stream + desplazamiento, &tamanio_datos_length, sizeof(uint32_t));
         desplazamiento += sizeof(uint32_t);
         memcpy(buffer->stream + desplazamiento, tamanio_datos, tamanio_datos_length);
-        free(direccion_fisica);
-        free(tamanio_datos);
         break;   
 
     case PAG_COMPLETA: //ACA ENVIO EL PID Y EL MARCO NUMERICOS

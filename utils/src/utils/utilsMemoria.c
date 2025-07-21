@@ -808,7 +808,7 @@ void recibir_escritura_memoria(int socket, t_paquete_CPU* paquete) {
 
     // Deserialización
     int desplazamiento = 0;
-    paquete->buffer->stream = malloc(paquete->buffer->size);
+    //paquete->buffer->stream = malloc(paquete->buffer->size);
 
     memcpy(&pid, paquete->buffer->stream + desplazamiento, sizeof(int));
     desplazamiento += sizeof(int);
@@ -872,7 +872,8 @@ void recibir_escritura_memoria(int socket, t_paquete_CPU* paquete) {
              pid, marco, desplazamiento_memoria, tamanio, contenido);
 
     // Enviar OK con opcode correcto
-    enviar_paquete_instruccion(socket, "OK", W_MEM, logger_memoria, config_data_memoria.RETARDO_MEMORIA);
+    char* ok = strdup("OK");
+    enviar_paquete_instruccion(socket, ok, OK, logger_memoria, config_data_memoria.RETARDO_MEMORIA);
 
 
     free(direccion_fisica_str);
