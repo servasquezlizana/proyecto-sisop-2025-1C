@@ -166,5 +166,5 @@ void procesar_disponibilidad_memoria(t_paquete_kernel*, int);
 void finalizar_memoria(void);
 t_swap_manager* inicializar_swap(void);
 t_entrada_pagina* buscar_entrada_pagina(int, char**);
-void escribir_paginas(t_nivel_tabla*, FILE*, int*, int*);
+void escribir_paginas(t_nivel_tabla*, FILE*, int*, int*, t_metricas_proceso*);
 #endif /* UTILSMEMORIA_H_ */

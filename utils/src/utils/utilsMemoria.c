@@ -71,8 +71,6 @@ int iniciarServidorMemoria(int puerto)
 
     freeaddrinfo(servinfo);
 
-    printf("Memoria lista para recibir Cliente\n");
-
     return socket_servidor;
 }
 
@@ -1232,7 +1230,13 @@ void finalizar_memoria() {
 }
 
 
-static void escribir_paginas_dump(t_nivel_tabla* nivel, FILE* dump, int* paginas_escritas_en_memoria, int* total_paginas) {
+void escribir_paginas_dump(t_nivel_tabla* nivel, FILE* dump, int* paginas_escritas_en_memoria, int* total_paginas, t_metricas_proceso* metricas) {
+    if (metricas) {
+        pthread_mutex_lock(&metricas_mtx);
+        metricas->accesos_tablas_paginas++;
+        pthread_mutex_unlock(&metricas_mtx);
+    }
+    
     if (nivel->es_hoja) {
         for (int i = 0; i < list_size(nivel->contenido.entradas_pagina); i++) {
             t_entrada_pagina* entrada = list_get(nivel->contenido.entradas_pagina, i);
@@ -1252,7 +1256,7 @@ static void escribir_paginas_dump(t_nivel_tabla* nivel, FILE* dump, int* paginas
         }
     } else {
         for (int i = 0; i < list_size(nivel->contenido.tablas_hijas); i++) {
-            escribir_paginas_dump(list_get(nivel->contenido.tablas_hijas, i), dump, paginas_escritas_en_memoria, total_paginas);
+            escribir_paginas_dump(list_get(nivel->contenido.tablas_hijas, i), dump, paginas_escritas_en_memoria, total_paginas, metricas);
         }
     }
 }
@@ -1262,6 +1266,7 @@ static void escribir_paginas_dump(t_nivel_tabla* nivel, FILE* dump, int* paginas
 void dump_proceso(int pid) {
     char* pid_str = string_itoa(pid);
     t_nivel_tabla* tabla = dictionary_get(tablas_por_proceso, pid_str);
+    t_metricas_proceso* metricas = dictionary_get(metricas_por_pid, pid_str);
     free(pid_str);
 
     if (!tabla) {
@@ -1289,7 +1294,7 @@ void dump_proceso(int pid) {
     int total_paginas = 0;
 
 
-    escribir_paginas_dump(tabla, dump, &paginas_en_memoria, &total_paginas);
+    escribir_paginas_dump(tabla, dump, &paginas_en_memoria, &total_paginas, metricas);
 
     fclose(dump);
 
