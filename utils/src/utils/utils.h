@@ -48,6 +48,7 @@ void agregar_a_paquete(t_paquete* paquete, void* valor, int tamanio);
 void* serializar_paquete(t_paquete* paquete, int bytes);
 void enviar_paquete(t_paquete* paquete, int socket_cliente, t_log * unLogger);
 void eliminar_paquete(t_paquete* paquete);
+void enviarBuffer(t_buffer* buffer, int instruccion, int unSocket);
 
 /* Funciones MSJ*/
 void enviar_mensaje(char* mensaje, int socket_cliente, t_log * unLogger);
@@ -55,7 +56,7 @@ char* recibir_mensaje(int socket_cliente, t_log * unLogger);
 
 /* HANDSHAKE SERVIDOR */
 void recibirHandshake(int respuestaEsperada, int handshake, int fd_conexion);
-t_paquete* recibir_paquete(int unSocket, t_log * unLogger);
+t_paquete* recibir_paquete(int unSocket, t_log * unLogger, int bloqueo);
 
 /* HANDSHAKE CLIENTE */
 void enviarHandshake(int respuestaEsperada, int handshake, int fd_conexion);

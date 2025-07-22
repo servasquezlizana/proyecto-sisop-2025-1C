@@ -182,9 +182,9 @@ void decodeExecute(char* cmdLine)
             break;
         default:
             log_info(logger_obligatorio_cpu, "## %s ## PID: %d - Ejecutando: %s - %s", identificador, pid_pc->pid, cmd[0], cmd[1]);
+            if(instr_code != EXIT) pid_pc->pc++;
             enviarPaqueteKernel(fd_conexion_server_dispatch, SYSCALL, cmdLine);
             ciclo = 0;
-            if(instr_code != EXIT) pid_pc->pc++;
             break;
     }
     string_array_destroy(cmd);
@@ -202,7 +202,6 @@ void ejecutar_operacion_write_read(char* direccion_logica, char* datos, char* ta
     nro_pagina = (int)floor(direccion_logica_int / tam_pags);
     desplazamiento = (int)floor(direccion_logica_int % tam_pags);
 
-    tlb* entrada_tlb = NULL;
     char* direccion_logica_char = string_new();
 
     for (size_t X = 1; X <= cant_niveles; X++)
@@ -228,7 +227,7 @@ void ejecutar_operacion_write_read(char* direccion_logica, char* datos, char* ta
         if (entrada_en_tlb != NULL) // TLB HIT
         {
             log_info(logger_obligatorio_cpu, "PID: %d - TLB HIT - Pagina: %d", pid_pc->pid, nro_pagina);
-            marco_str = string_duplicate(entrada_tlb->marco);
+            marco_str = string_duplicate(entrada_en_tlb->marco);
             if (!strcmp(reemplazo_tlb, "LRU")) {
                 bool _has_page(void* ptr) {
                     tlb* entry = (tlb*) ptr;
@@ -400,25 +399,38 @@ static int find_victim_clock()
 
 // Encuentra una víctima usando el algoritmo CLOCK-M.
 static int find_victim_clock_m() {
-    // Primera vuelta: buscando (R=0, M=0)
-    for (int i = 0; i < entradas_cache; i++) {
-        if (cache_memoria[puntero_clock].R == 0 && cache_memoria[puntero_clock].M == 0) {
-            int indice_victima = puntero_clock;
-            puntero_clock = (puntero_clock + 1) % entradas_cache;
-            return indice_victima;
-        }
-        puntero_clock = (puntero_clock + 1) % entradas_cache;
-    }
+    while (1) { // Bucle eterno que garantiza encontrar una víctima
 
-    // Segunda vuelta: buscando (R=0, M=1) y poniendo R=0
-    while(1) {
-        if (cache_memoria[puntero_clock].R == 0 && cache_memoria[puntero_clock].M == 1) {
-             int indice_victima = puntero_clock;
-            puntero_clock = (puntero_clock + 1) % entradas_cache;
-            return indice_victima;
+        // --- PASADA 1: Buscando (R=0, M=0) ---
+        // Damos una vuelta completa buscando la víctima ideal.
+        for (int i = 0; i < entradas_cache; i++) {
+            if (cache_memoria[puntero_clock].R == 0 && cache_memoria[puntero_clock].M == 0) {
+                int indice_victima = puntero_clock;
+                puntero_clock = (puntero_clock + 1) % entradas_cache;
+                return indice_victima;
+            }
+            puntero_clock = (puntero_clock + 1) % entradas_cache; // Avanzar el puntero
         }
-        cache_memoria[puntero_clock].R = 0;
-        puntero_clock = (puntero_clock + 1) % entradas_cache;
+
+        // Si llegamos aquí, la Pasada 1 falló. No hay ninguna (0,0).
+
+        // --- PASADA 2: Buscando (R=0, M=1) y limpiando bits R ---
+        // Damos otra vuelta completa.
+        for (int i = 0; i < entradas_cache; i++) {
+            if (cache_memoria[puntero_clock].R == 0 && cache_memoria[puntero_clock].M == 1) {
+                int indice_victima = puntero_clock;
+                puntero_clock = (puntero_clock + 1) % entradas_cache;
+                return indice_victima;
+            }
+            // Si no es la víctima, le damos su segunda oportunidad.
+            cache_memoria[puntero_clock].R = 0;
+            puntero_clock = (puntero_clock + 1) % entradas_cache; // Avanzar el puntero
+        }
+
+        // Si llegamos aquí, la Pasada 2 también falló en encontrar una (0,1) en la primera vuelta.
+        // PERO, ha puesto todos los bits R a 0.
+        // El bucle while(1) se repetirá, y en la siguiente "PASADA 1",
+        // encontrará garantizado una víctima (que ahora será (0,0) o (0,1)).
     }
 }
 
@@ -499,8 +511,6 @@ void enviarPaqueteMemoria(int fd_conexion, int instruccion, void* valoresAEnviar
         memcpy(buffer->stream + desplazamiento, &tamanio_datos_length, sizeof(uint32_t));
         desplazamiento += sizeof(uint32_t);
         memcpy(buffer->stream + desplazamiento, tamanio_datos, tamanio_datos_length);
-        free(direccion_fisica);
-        free(tamanio_datos);
         break;   
 
     case PAG_COMPLETA: //ACA ENVIO EL PID Y EL MARCO NUMERICOS
@@ -590,9 +600,13 @@ void enviarPaqueteKernel(int fd_conexion, int instruccion, void* valoresAEnviar)
     {
         case SYSCALL:
             char* cmdLine = (char*)valoresAEnviar;
-            buffer->size = sizeof(uint32_t) + strlen(cmdLine);
-            buffer->stream = malloc(buffer->size);
             int cmdLine_length = strlen(cmdLine);
+            buffer->size = 3 * sizeof(uint32_t) + cmdLine_length;
+            buffer->stream = malloc(buffer->size);
+            memcpy(buffer->stream + desplazamiento, &(pid_pc->pid), sizeof(uint32_t));
+            desplazamiento += sizeof(uint32_t);
+            memcpy(buffer->stream + desplazamiento, &(pid_pc->pc), sizeof(uint32_t));
+            desplazamiento += sizeof(uint32_t);
             memcpy(buffer->stream + desplazamiento, &cmdLine_length, sizeof(uint32_t));
             desplazamiento += sizeof(uint32_t);
             memcpy(buffer->stream + desplazamiento, cmdLine, strlen(cmdLine));   
