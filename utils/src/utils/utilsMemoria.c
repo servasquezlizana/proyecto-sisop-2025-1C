@@ -1167,12 +1167,13 @@ void dump_memoria() {
 
     pthread_mutex_lock(&tabla_mxt);
 
-    for (int i = 0; i < list_size(lista_tablas_de_paginas); i++) {
-        Proceso* tabla = list_get(lista_tablas_de_paginas, i);
-        log_info(logger_memoria, "PID: %d", tabla->pid);
-
-      dump_proceso(tabla->pid);
+    void dump_por_pid(char* key, void* value) {
+        int pid = atoi(key);
+        log_info(logger_memoria, "PID: %d", pid);
+        dump_proceso(pid);
     }
+
+    dictionary_iterator(tablas_por_proceso, dump_por_pid);
 
     pthread_mutex_unlock(&tabla_mxt);
 
@@ -1185,6 +1186,7 @@ void dump_memoria() {
     log_info(logger_memoria, "Marcos libres: %d", libres);
     log_info(logger_memoria, "=============================");
 }
+
 
 
 void recibir_pagina(int socket, t_paquete_CPU* paquete) {
