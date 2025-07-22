@@ -15,6 +15,7 @@
 #include<commons/collections/dictionary.h>
 #include<commons/collections/list.h>
 #include <pthread.h>
+#include <time.h>
 typedef struct 
 {
     int PUERTO_ESCUCHA;
@@ -93,6 +94,11 @@ typedef struct {
     int lecturas_memoria;
     int escrituras_memoria;
 } t_metricas_proceso;
+typedef struct {
+    FILE* archivo;
+    pthread_mutex_t mutex;
+} t_swap_manager;
+
 
 extern t_list* lista_tablas_de_paginas;
 extern t_dictionary* tablas_por_proceso;  
@@ -109,6 +115,8 @@ extern int total_marcos;
 extern void* memoria_principal;
 extern t_dictionary* metricas_por_pid; // clave = string del PID, valor = t_metricas_proceso*
 extern pthread_mutex_t metricas_mtx;
+extern t_swap_manager* swap_manager;
+
 
 
 config_memoria inicializarConfiguracionMemoria(void);
@@ -144,12 +152,15 @@ void recibir_pagina_completa(int, t_paquete_CPU*);
 void recibir_marco(int, t_paquete_CPU*);
 void recibir_pagina(int, t_paquete_CPU*);
 void recibir_actualizar_memoria(int, t_paquete_CPU*);
-void dump_memoria();
+void dump_memoria(void);
+void dump_proceso(int pid);
 void procesar_desuspension_proceso(t_paquete_kernel*, int);
 void procesar_suspension_proceso(t_paquete_kernel*, int);
 void* gestion_MultiProcesamiento();
 void disponibilidad_memoria(int,int, int);
 void procesar_disponibilidad_memoria(t_paquete_kernel*, int);
+void finalizar_memoria(void);
+t_swap_manager* inicializar_swap(void);
 t_entrada_pagina* buscar_entrada_pagina(int, char**);
 
 #endif /* UTILSMEMORIA_H_ */
