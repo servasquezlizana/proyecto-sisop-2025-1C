@@ -309,6 +309,8 @@ void* planificador_largo_plazo(void* arg) {
                 list_remove(cola_suspended_ready, 0);
                 pthread_mutex_unlock(&mutex_cola_suspended_ready);
                 pthread_mutex_lock(&mutex_cola_ready);
+                memoria_disponible(p->pid, p->memoria_requerida);
+                desuspender_proceso_en_memoria(p->pid, p->memoria_requerida);
                 mover_proceso(NULL, cola_ready, p, READY);
                 verificar_desalojo_srt(p);
                 pthread_mutex_unlock(&mutex_cola_ready);
@@ -437,6 +439,7 @@ void* planificador_mediano_plazo(void* arg) {
                 pthread_mutex_unlock(&mutex_cola_blocked);
                 pthread_mutex_lock(&mutex_cola_suspended_blocked);
                 mover_proceso(NULL, cola_suspended_blocked, p, SUSPENDED_BLOCKED);
+                suspender_proceso_en_memoria(p->pid);
                 pthread_mutex_unlock(&mutex_cola_suspended_blocked);
                 log_info(logger_kernel, "## (%d) Suspendido por bloqueo prolongado", p->pid);
                 pthread_mutex_lock(&mutex_cola_blocked);
@@ -564,6 +567,7 @@ void* atender_dispatch(void* ptr_socket) {
                             log_error(logger_kernel, "## (%d) - Dispositivo IO '%s' no existe. Proceso finalizado.", pid, dispositivo);
                             
                             cambiar_estado(p, EXIT);
+                            notificar_finalizacion_a_memoria(p->pid);
                             list_add(cola_exit, p);
 
                             // también liberar estructuras de la cola de procesos esperando por ese io
@@ -573,9 +577,10 @@ void* atender_dispatch(void* ptr_socket) {
                         }
 
                     } else if (strcmp(partes[0], "DUMP_MEMORY") == 0) {
-                        if (!dump_memoria(p->pid)) {
+                        if (!solicitar_memory_dump(p->pid, p->memoria_requerida)) {
                             log_error(logger_kernel, "## (%d) - Dump falló. Proceso finalizado.", pid);
                             cambiar_estado(p, EXIT);
+                            notificar_finalizacion_a_memoria(p->pid);
                             list_add(cola_exit, p);
                         } else {
                             cambiar_estado(p, READY);
@@ -587,6 +592,7 @@ void* atender_dispatch(void* ptr_socket) {
 
                     } else if (strcmp(partes[0], "EXIT") == 0) {
                         cambiar_estado(p, EXIT);
+                        notificar_finalizacion_a_memoria(p->pid);
                         list_add(cola_exit, p);
                         imprimir_metricas(p);
 
@@ -897,19 +903,6 @@ bool existe_io(char* nombre) {
     return buscar_dispositivo_io(nombre) != NULL;
 }
 
-// Realiza un dump de memoria para el proceso
-bool dump_memoria(int pid) {
-    int socket_memoria = crear_conexion(config_kernel_global.IP_MEMORIA, config_kernel_global.PUERTO_MEMORIA, logger_kernel, NULL);
-    enviarHandshake(3, 1, socket_memoria);
-    if (socket_memoria == -1) return false;
-    int cod_op = MEMORY_DUMP;
-    send(socket_memoria, &cod_op, sizeof(int), 0);
-    send(socket_memoria, &pid, sizeof(int), 0);
-    int resultado;
-    int bytes = recv(socket_memoria, &resultado, sizeof(int), 0);
-    close(socket_memoria);
-    return bytes > 0 && resultado == 1;
-}
 
 // Crea un nuevo proceso y lo agrega a la cola NEW
 void crear_nuevo_proceso(char* archivo, int tamanio) {
@@ -976,6 +969,115 @@ bool enviar_proceso_a_memoria(int pid, int tamanio, char* path_archivo) {
 
     return true;
 }
+
+void notificar_finalizacion_a_memoria(int pid) {
+    int conexion = crear_conexion(config_kernel_global.IP_MEMORIA, config_kernel_global.PUERTO_MEMORIA, logger_kernel, "memoria");
+    if (conexion == -1) {
+        log_error(logger_kernel, "Error al conectar con Memoria para finalizar proceso PID: %d", pid);
+        return;
+    }
+
+    t_paquete* paquete = crear_paquete();
+    paquete->codigo_operacion = FINALIZACION_PROCESO;
+    agregar_a_paquete(paquete, &pid, sizeof(int));
+
+    enviar_paquete(paquete, conexion, logger_kernel);
+    eliminar_paquete(paquete);
+
+    int confirmacion;
+    recv(conexion, &confirmacion, sizeof(int), MSG_WAITALL);
+    if (confirmacion != 1) {
+        log_error(logger_kernel, "Error: Memoria no pudo finalizar el proceso PID: %d", pid);
+    } else {
+        log_info(logger_kernel, "Proceso PID %d finalizado correctamente en Memoria", pid);
+    }
+
+    close(conexion);
+}
+
+
+bool solicitar_memory_dump(int pid, int tamanio) {
+    int conexion = crear_conexion(config_kernel_global.IP_MEMORIA, config_kernel_global.PUERTO_MEMORIA, logger_kernel, "memoria");
+    if (conexion == -1) {
+        log_error(logger_kernel, "Error al conectar con Memoria para memory dump de PID: %d", pid);
+        return false;
+    }
+
+    t_paquete* paquete = crear_paquete();
+    paquete->codigo_operacion = MEMORY_DUMP; 
+    agregar_a_paquete(paquete, &pid, sizeof(int));
+    agregar_a_paquete(paquete, &tamanio, sizeof(int));
+
+    enviar_paquete(paquete, conexion, logger_kernel);
+    eliminar_paquete(paquete);
+
+    int confirmacion;
+    recv(conexion, &confirmacion, sizeof(int), MSG_WAITALL);
+    close(conexion);
+    if (confirmacion != 1) {
+        log_error(logger_kernel, "Error: Memoria falló en memory dump del proceso PID: %d", pid);
+        return false;
+    } else {
+        log_info(logger_kernel, "Memory dump realizado para PID: %d", pid);
+        return true;
+    }
+
+    
+}
+
+
+void desuspender_proceso_en_memoria(int pid, int tamanio) {
+    int conexion = crear_conexion(config_kernel_global.IP_MEMORIA, config_kernel_global.PUERTO_MEMORIA, logger_kernel, "memoria");
+    if (conexion == -1) {
+        log_error(logger_kernel, "Error al conectar con Memoria para desuspender proceso PID: %d", pid);
+        return;
+    }
+
+    t_paquete* paquete = crear_paquete();
+    paquete->codigo_operacion = DES_SUSPENCION_PROCESO;
+    agregar_a_paquete(paquete, &pid, sizeof(int));
+    agregar_a_paquete(paquete, &tamanio, sizeof(int));
+
+    enviar_paquete(paquete, conexion, logger_kernel);
+    eliminar_paquete(paquete);
+
+    int confirmacion;
+    recv(conexion, &confirmacion, sizeof(int), MSG_WAITALL);
+    if (confirmacion != 1) {
+        log_error(logger_kernel, "Error: Memoria no pudo desuspender el proceso PID: %d", pid);
+    } else {
+        log_info(logger_kernel, "Proceso PID %d desuspendido correctamente", pid);
+    }
+
+    close(conexion);
+}
+
+void suspender_proceso_en_memoria(int pid) {
+    int conexion = crear_conexion(config_kernel_global.IP_MEMORIA, config_kernel_global.PUERTO_MEMORIA, logger_kernel, "memoria");
+    if (conexion == -1) {
+        log_error(logger_kernel, "Error al conectar con Memoria para suspender proceso PID: %d", pid);
+        return;
+    }
+
+    t_paquete* paquete = crear_paquete();
+    paquete->codigo_operacion = SUSPENCION_PROCESO;
+    agregar_a_paquete(paquete, &pid, sizeof(int));
+
+    enviar_paquete(paquete, conexion, logger_kernel);
+    eliminar_paquete(paquete);
+
+    // Espera confirmación de Memoria
+    int confirmacion;
+    recv(conexion, &confirmacion, sizeof(int), MSG_WAITALL);
+    if (confirmacion != 1) {
+        log_error(logger_kernel, "Error: Memoria no pudo suspender el proceso PID: %d", pid);
+    } else {
+        log_info(logger_kernel, "Proceso PID %d suspendido correctamente", pid);
+    }
+
+    close(conexion);
+}
+
 
 
 
