@@ -19,6 +19,8 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <libgen.h>
+#include <stdbool.h>
+
 typedef struct 
 {
     int PUERTO_ESCUCHA;
@@ -155,7 +157,7 @@ void recibir_pagina_completa(int, t_paquete_CPU*);
 void recibir_marco(int, t_paquete_CPU*);
 void recibir_pagina(int, t_paquete_CPU*);
 void recibir_actualizar_memoria(int, t_paquete_CPU*);
-void dump_memoria(void);
+void dump_memoria(t_paquete_kernel*, int);
 void dump_proceso(int pid);
 void procesar_desuspension_proceso(t_paquete_kernel*, int);
 void procesar_suspension_proceso(t_paquete_kernel*, int);
@@ -165,5 +167,5 @@ void procesar_disponibilidad_memoria(t_paquete_kernel*, int);
 void finalizar_memoria(void);
 t_swap_manager* inicializar_swap(void);
 t_entrada_pagina* buscar_entrada_pagina(int, char**);
-
+void escribir_paginas(t_nivel_tabla*, FILE*, int*, int*);
 #endif /* UTILSMEMORIA_H_ */

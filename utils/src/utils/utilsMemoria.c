@@ -75,7 +75,6 @@ int iniciarServidorMemoria(int puerto)
 }
 
 
-#include <stdbool.h>
 
 bool handshake_recibidos(int respuestaEsperada, int respuestaAEnviar, int fd_conexion) {
     int recibido = 0;
@@ -1162,29 +1161,28 @@ void procesar_desuspension_proceso(t_paquete_kernel* paquete, int cliente_kernel
     int respuesta = 1;
     send(cliente_kernel, &respuesta, sizeof(int), 0);
 }
-void dump_memoria() {
+
+void dump_memoria(t_paquete_kernel* paquete, int cliente_kernel) {
+    
+    int pid, tamanio;
+    int desplazamiento = 0;
+
+    memcpy(&pid, paquete->buffer->stream + desplazamiento, sizeof(int));
+    desplazamiento += sizeof(int);
+    memcpy(&tamanio, paquete->buffer->stream + desplazamiento, sizeof(int));
+    desplazamiento += sizeof(int);
+
     log_info(logger_memoria, "======== MEMORY DUMP ========");
 
     pthread_mutex_lock(&tabla_mxt);
 
-    void dump_por_pid(char* key, void* value) {
-        int pid = atoi(key);
-        log_info(logger_memoria, "PID: %d", pid);
-        dump_proceso(pid);
-    }
+    log_info(logger_memoria, "Pid: %d y Tamaño %d", pid, tamanio);
 
-    dictionary_iterator(tablas_por_proceso, dump_por_pid);
-
+    dump_proceso(pid);
     pthread_mutex_unlock(&tabla_mxt);
 
-    // Mostrar cantidad de marcos libres
-    int libres = 0;
-    for (int i = 0; i < config_data_memoria.TAM_MEMORIA / config_data_memoria.TAM_PAGINA; i++) {
-        if (marcos_libres[i]) libres++;
-    }
-
-    log_info(logger_memoria, "Marcos libres: %d", libres);
-    log_info(logger_memoria, "=============================");
+    int respuesta = 1;
+    send(cliente_kernel, &respuesta, sizeof(int), 0);
 }
 
 
@@ -1230,24 +1228,34 @@ void finalizar_memoria() {
     free(memoria_principal);
     log_destroy(logger_memoria);
 }
-#include <time.h>
-#include <commons/string.h>
 
-static void escribir_paginas(t_nivel_tabla* nivel, FILE* dump) {
+
+static void escribir_paginas_dump(t_nivel_tabla* nivel, FILE* dump, int* paginas_escritas_en_memoria, int* total_paginas) {
     if (nivel->es_hoja) {
         for (int i = 0; i < list_size(nivel->contenido.entradas_pagina); i++) {
             t_entrada_pagina* entrada = list_get(nivel->contenido.entradas_pagina, i);
+            (*total_paginas)++;
+
             if (entrada->marco != -1) {
                 void* direccion = memoria_principal + entrada->marco * config_data_memoria.TAM_PAGINA;
                 fwrite(direccion, 1, config_data_memoria.TAM_PAGINA, dump);
+                (*paginas_escritas_en_memoria)++;
+                log_info(logger_memoria, "Dump: página %d escrita desde marco %d", entrada->numero_pagina, entrada->marco);
+            } else {
+                char* vacio = calloc(1, config_data_memoria.TAM_PAGINA);
+                fwrite(vacio, 1, config_data_memoria.TAM_PAGINA, dump);
+                free(vacio);
+                log_info(logger_memoria, "Dump: página %d no está en memoria, escrita vacía", entrada->numero_pagina);
             }
         }
     } else {
         for (int i = 0; i < list_size(nivel->contenido.tablas_hijas); i++) {
-            escribir_paginas(list_get(nivel->contenido.tablas_hijas, i), dump);
+            escribir_paginas_dump(list_get(nivel->contenido.tablas_hijas, i), dump, paginas_escritas_en_memoria, total_paginas);
         }
     }
 }
+
+
 
 void dump_proceso(int pid) {
     char* pid_str = string_itoa(pid);
@@ -1273,11 +1281,16 @@ void dump_proceso(int pid) {
         return;
     }
 
-    pthread_mutex_lock(&tabla_mxt);
-    escribir_paginas(tabla, dump);
-    pthread_mutex_unlock(&tabla_mxt);
+    log_info(logger_memoria, "Iniciando dump de memoria para PID %d en %s", pid, path);
+
+    int paginas_en_memoria = 0;
+    int total_paginas = 0;
+
+
+    escribir_paginas_dump(tabla, dump, &paginas_en_memoria, &total_paginas);
 
     fclose(dump);
-    log_info(logger_memoria, "Dump generado para PID %d en %s", pid, path);
-}
 
+    log_info(logger_memoria, "Dump finalizado para PID %d. Total de páginas: %d",
+             pid, total_paginas);
+}
