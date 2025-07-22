@@ -168,20 +168,30 @@ t_paquete_CPU* recibir_paquete_cpu(int cliente_CPU){
 
     return paquete;
 }
-t_swap_manager* inicializar_swap() {
+t_swap_manager* inicializar_swap(void) {
     t_swap_manager* swap = malloc(sizeof(t_swap_manager));
-    swap->archivo = fopen(config_data_memoria.PATH_SWAPFILE, "r+b");
-
-    if (!swap->archivo) {
-        log_error(logger_memoria, "No se pudo abrir el archivo SWAP");
+    if (!swap) {
+        log_error(logger_memoria, "Fallo malloc swap manager");
         exit(EXIT_FAILURE);
     }
 
-    pthread_mutex_init(&swap->mutex, NULL);
+   swap->archivo = fopen(config_data_memoria.PATH_SWAPFILE, "r+b");
+if (!swap->archivo) {
+    log_warning(logger_memoria, "Archivo SWAP no existe, lo creamos");
+    swap->archivo = fopen(config_data_memoria.PATH_SWAPFILE, "w+b");
+    if (!swap->archivo) {
+        log_error(logger_memoria, "No se pudo crear el archivo SWAP");
+        exit(EXIT_FAILURE);
+    }
+}
 
+
+    pthread_mutex_init(&swap->mutex, NULL);
     log_info(logger_memoria, "Swap inicializado correctamente en %s", config_data_memoria.PATH_SWAPFILE);
+
     return swap;
 }
+
 
 
 void enviar_configuracion_a_cpu(int cliente_CPU) {
