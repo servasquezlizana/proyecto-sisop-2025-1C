@@ -49,8 +49,8 @@ int cliente_io_global = -1;      // Socket para IO
 // Función principal del Kernel
 
 int main(int argc, char *argv[]) {
-    argv[1] = "PLANI_LYM_PLAZO";
-    argv[2] = "0";
+    argv[1] = "MEMORIA_IO";
+    argv[2] = "90";
     /*    if (argc < 3) {
         printf("Cantidad de Argumentos Ingresados Invalida\n");
         exit(EXIT_FAILURE);

@@ -980,7 +980,7 @@ void notificar_finalizacion_a_memoria(int pid) {
     t_paquete* paquete = crear_paquete();
     paquete->codigo_operacion = FINALIZACION_PROCESO;
     agregar_a_paquete(paquete, &pid, sizeof(int));
-
+    enviarHandshake(3, 1, conexion);
     enviar_paquete(paquete, conexion, logger_kernel);
     eliminar_paquete(paquete);
 
@@ -1007,6 +1007,7 @@ bool solicitar_memory_dump(int pid, int tamanio) {
     paquete->codigo_operacion = MEMORY_DUMP; 
     agregar_a_paquete(paquete, &pid, sizeof(int));
     agregar_a_paquete(paquete, &tamanio, sizeof(int));
+    enviarHandshake(3, 1, conexion);
 
     enviar_paquete(paquete, conexion, logger_kernel);
     eliminar_paquete(paquete);
@@ -1037,7 +1038,7 @@ void desuspender_proceso_en_memoria(int pid, int tamanio) {
     paquete->codigo_operacion = DES_SUSPENCION_PROCESO;
     agregar_a_paquete(paquete, &pid, sizeof(int));
     agregar_a_paquete(paquete, &tamanio, sizeof(int));
-
+    enviarHandshake(3, 1, conexion);
     enviar_paquete(paquete, conexion, logger_kernel);
     eliminar_paquete(paquete);
 
@@ -1062,7 +1063,7 @@ void suspender_proceso_en_memoria(int pid) {
     t_paquete* paquete = crear_paquete();
     paquete->codigo_operacion = SUSPENCION_PROCESO;
     agregar_a_paquete(paquete, &pid, sizeof(int));
-
+    enviarHandshake(3, 1, conexion);
     enviar_paquete(paquete, conexion, logger_kernel);
     eliminar_paquete(paquete);
 
