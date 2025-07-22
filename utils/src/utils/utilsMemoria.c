@@ -1265,7 +1265,7 @@ void dump_proceso(int pid) {
     strftime(timestamp, sizeof(timestamp), "%Y%m%d%H%M%S", tm_info);
 
     char path[256];
-    sprintf(path, "%s/%d-%s.dmp", config_data_memoria.DUMP_PATH, pid, timestamp);
+    sprintf(path, "%s%d-%s.dmp", config_data_memoria.DUMP_PATH, pid, timestamp);
 
     FILE* dump = fopen(path, "wb");
     if (!dump) {
