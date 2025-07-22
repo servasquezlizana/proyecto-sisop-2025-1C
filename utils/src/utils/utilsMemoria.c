@@ -14,7 +14,7 @@ t_swap_manager* swap_manager;
  
 
 config_memoria inicializarConfiguracionMemoria(){
-    // creo el config
+
     t_config* memoria_config = config_create("./memoria.config");
     config_memoria config_data_memoria;
     
@@ -174,8 +174,23 @@ t_swap_manager* inicializar_swap(void) {
         log_error(logger_memoria, "Fallo malloc swap manager");
         exit(EXIT_FAILURE);
     }
+        // Copiamos el path para no modificar el original
+    char path_carpeta[256];
+    strcpy(path_carpeta, config_data_memoria.PATH_SWAPFILE);
 
-   swap->archivo = fopen(config_data_memoria.PATH_SWAPFILE, "r+b");
+    // dirname modifica el string, así que trabajamos sobre la copia
+    char* directorio = dirname(path_carpeta);
+
+   struct stat st = {0};
+    if (stat(directorio, &st) == -1) {
+        if (mkdir(directorio, 0777) == -1) {
+            log_error(logger_memoria, "No se pudo crear el directorio para el archivo swap");
+            exit(EXIT_FAILURE);
+        }
+    }
+    log_info(logger_memoria, "Intentando abrir archivo SWAP en: %s", config_data_memoria.PATH_SWAPFILE);
+    swap->archivo = fopen(config_data_memoria.PATH_SWAPFILE, "r+b");
+
 if (!swap->archivo) {
     log_warning(logger_memoria, "Archivo SWAP no existe, lo creamos");
     swap->archivo = fopen(config_data_memoria.PATH_SWAPFILE, "w+b");

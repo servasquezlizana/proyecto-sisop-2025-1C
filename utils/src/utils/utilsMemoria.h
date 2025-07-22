@@ -16,6 +16,9 @@
 #include<commons/collections/list.h>
 #include <pthread.h>
 #include <time.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <libgen.h>
 typedef struct 
 {
     int PUERTO_ESCUCHA;
