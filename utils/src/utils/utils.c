@@ -190,9 +190,7 @@ t_paquete* recibir_paquete(int unSocket, t_log * unLogger, int bloqueo)
     valoresSerializados->buffer = malloc(sizeof(t_buffer));
         
     // Recibimos el codigo de operacion
-    
     int bytesRecibidos = 0;
-
     if(bloqueo) bytesRecibidos = recv(unSocket, &(valoresSerializados->codigo_operacion), sizeof(int), MSG_WAITALL);
     if(!bloqueo) bytesRecibidos = recv(unSocket, &(valoresSerializados->codigo_operacion), sizeof(int), MSG_DONTWAIT);
 
@@ -237,7 +235,7 @@ t_paquete* recibir_paquete(int unSocket, t_log * unLogger, int bloqueo)
 void enviarBuffer(t_buffer* buffer, int instruccion, int unSocket)
 {
     // Creo Paquete para enviar
-    t_paquete* paquete = malloc(sizeof(t_paquete));
+    t_paquete* paquete = crear_paquete();
     paquete->codigo_operacion = instruccion;
     paquete->buffer = buffer;
     uint32_t desplazamiento = 0;
