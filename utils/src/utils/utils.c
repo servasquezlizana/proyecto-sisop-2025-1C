@@ -184,24 +184,39 @@ void enviarHandshake(int respuestaEsperada, int handshake, int fd_conexion)
     printf("Hanshake finalizado \n");
 }
 
-t_paquete* recibir_paquete(int unSocket, t_log * unLogger)
+t_paquete* recibir_paquete(int unSocket, t_log * unLogger, int bloqueo)
 {
     t_paquete* valoresSerializados = malloc(sizeof(t_paquete));
     valoresSerializados->buffer = malloc(sizeof(t_buffer));
         
-    // Primero recibimos el codigo de operacion
-    int bytesRecibidos = recv(unSocket, &(valoresSerializados->codigo_operacion), sizeof(int), MSG_WAITALL);
-    if (bytesRecibidos <= 0)
+    // Recibimos el codigo de operacion
+    
+    int bytesRecibidos = 0;
+
+    if(bloqueo) bytesRecibidos = recv(unSocket, &(valoresSerializados->codigo_operacion), sizeof(int), MSG_WAITALL);
+    if(!bloqueo) bytesRecibidos = recv(unSocket, &(valoresSerializados->codigo_operacion), sizeof(int), MSG_DONTWAIT);
+
+    if (bytesRecibidos <= 0 && bloqueo)
     {
         // El otro lado cerró la conexión o hubo un error
-        log_info(unLogger,"La conexión fue cerrada por memoria o hubo un error.");
+        log_info(unLogger,"La conexión fue cerrada por kernel o hubo un error.");
         free(valoresSerializados->buffer);
         free(valoresSerializados);
         return NULL;
     }
 
+    if (bytesRecibidos <= 0 && !bloqueo)
+    {
+        // El otro lado cerró la conexión o hubo un error
+        log_info(unLogger,"No llego interrupcion con el pid asociado");
+        free(valoresSerializados->buffer);
+        free(valoresSerializados);
+        return NULL;
+    }
+
+    // Recibir el tamaño del buffer
     if (recv(unSocket, &(valoresSerializados->buffer->size), sizeof(uint32_t), MSG_WAITALL) <= 0) {
-        log_error(unLogger, "Error al recibir tamaño del buffer size Memoria");
+        log_error(unLogger, "Error al recibir tamaño del buffer size");
         free(valoresSerializados->buffer);
         free(valoresSerializados);
         return NULL;
@@ -210,11 +225,36 @@ t_paquete* recibir_paquete(int unSocket, t_log * unLogger)
     valoresSerializados->buffer->stream = malloc(valoresSerializados->buffer->size);
 
     if (recv(unSocket, valoresSerializados->buffer->stream, valoresSerializados->buffer->size, MSG_WAITALL) <= 0) {
-        log_error(unLogger, "Error al recibir el contenido del buffer stream Memoria");
+        log_error(unLogger, "Error al recibir el contenido del buffer stream");
         free(valoresSerializados->buffer);
         free(valoresSerializados);
         return NULL;
     }
 
     return valoresSerializados;
+}
+
+void enviarBuffer(t_buffer* buffer, int instruccion, int unSocket)
+{
+    // Creo Paquete para enviar
+    t_paquete* paquete = malloc(sizeof(t_paquete));
+    paquete->codigo_operacion = instruccion;
+    paquete->buffer = buffer;
+    uint32_t desplazamiento = 0;
+
+    // Crear el stream final para enviar el socket
+    void* streamAEnviar = malloc(buffer->size + sizeof(int) + sizeof(uint32_t));
+    desplazamiento = 0;
+    memcpy (streamAEnviar + desplazamiento, &(paquete->codigo_operacion), sizeof(int)); // op code
+    desplazamiento += sizeof(int);
+    memcpy (streamAEnviar + desplazamiento, &(paquete->buffer->size), sizeof(uint32_t)); //size
+    desplazamiento += sizeof(uint32_t);
+    memcpy (streamAEnviar + desplazamiento, paquete->buffer->stream, paquete->buffer->size); // buffer
+
+    send(unSocket, streamAEnviar, (sizeof(int) + paquete->buffer->size + sizeof(uint32_t)), 0);
+
+    free(streamAEnviar);
+
+    eliminar_paquete(paquete);
+
 }

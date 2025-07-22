@@ -482,113 +482,84 @@ void enviarPaqueteMemoria(int fd_conexion, int instruccion, void* valoresAEnviar
     t_buffer* buffer = malloc(sizeof(t_buffer));
     int desplazamiento = 0;
     
-    switch (instruccion)
-    {
-    case P_INSTRUCCION:
-        PID_PC* valores = (PID_PC*)valoresAEnviar;
-        buffer->size = 2 * sizeof(uint32_t);
-        buffer->stream = malloc(buffer->size);
-        memcpy(buffer->stream + desplazamiento, &(valores->pid), sizeof(int));
-        desplazamiento += sizeof(int);
-        memcpy(buffer->stream + desplazamiento, &(valores->pc), sizeof(int));
-        break;
-
-    case W_MEM:
-    case R_MEM: //ACA ENVIO PID(int), DIRECCION FISICA(char), tamanio o datos (la logica es la misma si envio char* por eso los uni) 
-        int* pid_p = (int*)valoresAEnviar;
-        char* direccion_fisica = (char*)masValores;
-        int direccion_fisica_length = strlen(direccion_fisica);
-        char* tamanio_datos = (char*) yMasValores;
-        int tamanio_datos_length = strlen(tamanio_datos);
-        buffer->size = 3 * sizeof(uint32_t) + direccion_fisica_length + tamanio_datos_length;
-        buffer->stream = malloc(buffer->size);
-        memcpy(buffer->stream + desplazamiento, pid_p, sizeof(uint32_t));
-        desplazamiento += sizeof(uint32_t);
-        memcpy(buffer->stream + desplazamiento, &direccion_fisica_length, sizeof(uint32_t));
-        desplazamiento += sizeof(uint32_t);
-        memcpy(buffer->stream + desplazamiento, direccion_fisica, direccion_fisica_length);
-        desplazamiento += direccion_fisica_length;
-        memcpy(buffer->stream + desplazamiento, &tamanio_datos_length, sizeof(uint32_t));
-        desplazamiento += sizeof(uint32_t);
-        memcpy(buffer->stream + desplazamiento, tamanio_datos, tamanio_datos_length);
-        break;   
-
-    case PAG_COMPLETA: //ACA ENVIO EL PID Y EL MARCO NUMERICOS
-        int* pid_p1 = (int*)valoresAEnviar;
-        int* marco_p = (int*)masValores;
-        buffer->size = 2 * sizeof(uint32_t);
-        buffer->stream = malloc(buffer->size);
-        memcpy(buffer->stream + desplazamiento, pid_p1, sizeof(uint32_t));
-        desplazamiento += sizeof(uint32_t);
-        memcpy(buffer->stream + desplazamiento, marco_p, sizeof(uint32_t));
-        break;
-
-    case PAGINA: // ACA ENVIO EL PID Y MARCO NUMERICO
-        int* pid_p3 = (int*)valoresAEnviar;
-        int* marco_p2 = (int*)masValores;
-
-        buffer->size = 2 * sizeof(uint32_t);
-        buffer->stream = malloc(buffer->size);
-
-        memcpy(buffer->stream + desplazamiento, pid_p3, sizeof(uint32_t));
-        desplazamiento += sizeof(uint32_t);
-        memcpy(buffer->stream + desplazamiento, marco_p2, sizeof(uint32_t));
-        break;
-
-    case MARCO: // ACA ENVIO EL PID (INT) Y LA DIRECCION LOGICA (CHAR*)
-        int* pid_p2 = (int*)valoresAEnviar;
-        char* direccion_logica = (char*)masValores;
-        int direccion_logica_length = strlen(direccion_logica);
-        buffer->size = 2 * sizeof(uint32_t) + direccion_logica_length;
-        buffer->stream = malloc(buffer->size);
-        memcpy(buffer->stream + desplazamiento, pid_p2, sizeof(uint32_t));
-        desplazamiento += sizeof(uint32_t);
-        memcpy(buffer->stream + desplazamiento, &direccion_logica_length, sizeof(uint32_t));
-        desplazamiento += sizeof(uint32_t);
-        memcpy(buffer->stream + desplazamiento, direccion_logica, direccion_logica_length);
-        desplazamiento += direccion_logica_length;
-        break;
-
-    case ACTUALIZAR_MEM: //ACA ENVIO PID, MARCO Y EL CONTENIDO DE UNA PAGINA COMPLETA
-        int* pid = (int*) valoresAEnviar;
-        int* marco = (int*) masValores;
-        char* contenido = (char*) yMasValores;
-        int contenido_length = tam_pags;
-        buffer->size = 3 * sizeof(uint32_t) + contenido_length;
-        buffer->stream = malloc(buffer->size);
-        memcpy(buffer->stream + desplazamiento, pid, sizeof(uint32_t));
-        desplazamiento += sizeof(uint32_t);
-        memcpy(buffer->stream + desplazamiento, marco, sizeof(uint32_t));
-        desplazamiento += sizeof(uint32_t);
-        memcpy(buffer->stream + desplazamiento, &contenido_length, sizeof(uint32_t));
-        desplazamiento += sizeof(uint32_t);
-        memcpy(buffer->stream + desplazamiento, contenido, contenido_length);
-        break;
+    switch (instruccion){
+        case P_INSTRUCCION:
+            PID_PC* valores = (PID_PC*)valoresAEnviar;
+            buffer->size = 2 * sizeof(uint32_t);
+            buffer->stream = malloc(buffer->size);
+            memcpy(buffer->stream + desplazamiento, &(valores->pid), sizeof(int));
+            desplazamiento += sizeof(int);
+            memcpy(buffer->stream + desplazamiento, &(valores->pc), sizeof(int));
+            break;
+        case W_MEM:
+        case R_MEM: //ACA ENVIO PID(int), DIRECCION FISICA(char), tamanio o datos (la logica es la misma si envio char* por eso los uni) 
+            int* pid_p = (int*)valoresAEnviar;
+            char* direccion_fisica = (char*)masValores;
+            int direccion_fisica_length = strlen(direccion_fisica);
+            char* tamanio_datos = (char*) yMasValores;
+            int tamanio_datos_length = strlen(tamanio_datos);
+            buffer->size = 3 * sizeof(uint32_t) + direccion_fisica_length + tamanio_datos_length;
+            buffer->stream = malloc(buffer->size);
+            memcpy(buffer->stream + desplazamiento, pid_p, sizeof(uint32_t));
+            desplazamiento += sizeof(uint32_t);
+            memcpy(buffer->stream + desplazamiento, &direccion_fisica_length, sizeof(uint32_t));
+            desplazamiento += sizeof(uint32_t);
+            memcpy(buffer->stream + desplazamiento, direccion_fisica, direccion_fisica_length);
+            desplazamiento += direccion_fisica_length;
+            memcpy(buffer->stream + desplazamiento, &tamanio_datos_length, sizeof(uint32_t));
+            desplazamiento += sizeof(uint32_t);
+            memcpy(buffer->stream + desplazamiento, tamanio_datos, tamanio_datos_length);
+            break;   
+        case PAG_COMPLETA: //ACA ENVIO EL PID Y EL MARCO NUMERICOS
+            int* pid_p1 = (int*)valoresAEnviar;
+            int* marco_p = (int*)masValores;
+            buffer->size = 2 * sizeof(uint32_t);
+            buffer->stream = malloc(buffer->size);
+            memcpy(buffer->stream + desplazamiento, pid_p1, sizeof(uint32_t));
+            desplazamiento += sizeof(uint32_t);
+            memcpy(buffer->stream + desplazamiento, marco_p, sizeof(uint32_t));
+            break;
+        case PAGINA: // ACA ENVIO EL PID Y MARCO NUMERICO
+            int* pid_p3 = (int*)valoresAEnviar;
+            int* marco_p2 = (int*)masValores;
+            buffer->size = 2 * sizeof(uint32_t);
+            buffer->stream = malloc(buffer->size);
+            memcpy(buffer->stream + desplazamiento, pid_p3, sizeof(uint32_t));
+            desplazamiento += sizeof(uint32_t);
+            memcpy(buffer->stream + desplazamiento, marco_p2, sizeof(uint32_t));
+            break;
+        case MARCO: // ACA ENVIO EL PID (INT) Y LA DIRECCION LOGICA (CHAR*)
+            int* pid_p2 = (int*)valoresAEnviar;
+            char* direccion_logica = (char*)masValores;
+            int direccion_logica_length = strlen(direccion_logica);
+            buffer->size = 2 * sizeof(uint32_t) + direccion_logica_length;
+            buffer->stream = malloc(buffer->size);
+            memcpy(buffer->stream + desplazamiento, pid_p2, sizeof(uint32_t));
+            desplazamiento += sizeof(uint32_t);
+            memcpy(buffer->stream + desplazamiento, &direccion_logica_length, sizeof(uint32_t));
+            desplazamiento += sizeof(uint32_t);
+            memcpy(buffer->stream + desplazamiento, direccion_logica, direccion_logica_length);
+            desplazamiento += direccion_logica_length;
+            break;
+        case ACTUALIZAR_MEM: //ACA ENVIO PID, MARCO Y EL CONTENIDO DE UNA PAGINA COMPLETA
+            int* pid = (int*) valoresAEnviar;
+            int* marco = (int*) masValores;
+            char* contenido = (char*) yMasValores;
+            int contenido_length = tam_pags;
+            buffer->size = 3 * sizeof(uint32_t) + contenido_length;
+            buffer->stream = malloc(buffer->size);
+            memcpy(buffer->stream + desplazamiento, pid, sizeof(uint32_t));
+            desplazamiento += sizeof(uint32_t);
+            memcpy(buffer->stream + desplazamiento, marco, sizeof(uint32_t));
+            desplazamiento += sizeof(uint32_t);
+            memcpy(buffer->stream + desplazamiento, &contenido_length, sizeof(uint32_t));
+            desplazamiento += sizeof(uint32_t);
+            memcpy(buffer->stream + desplazamiento, contenido, contenido_length);
+            break;
     }
 
-    // Creo Paquete para enviar
-    t_paquete* paquete = malloc(sizeof(t_paquete));
-
-    paquete->codigo_operacion = instruccion;
-    paquete->buffer = buffer;
-    
-    //Crear el stream final para enviar el socket
-    void* streamAEnviar = malloc(paquete->buffer->size + sizeof(int) + sizeof(int));
-    desplazamiento = 0;
-    memcpy (streamAEnviar + desplazamiento, &(paquete->codigo_operacion), sizeof(int)); // el op code
-    desplazamiento += sizeof(int);
-    memcpy (streamAEnviar + desplazamiento, &(paquete->buffer->size), sizeof(int)); //size
-    desplazamiento += sizeof(uint32_t);
-    memcpy (streamAEnviar + desplazamiento, paquete->buffer->stream, paquete->buffer->size); //buffer
-
-    send(fd_conexion, streamAEnviar, (sizeof(int) + paquete->buffer->size + sizeof(int)), 0);
-
-    free(streamAEnviar);
-    free(paquete->buffer->stream);
-    free(paquete->buffer);
-    free(paquete);
-    //free(buffer->stream);
-    //free(buffer);
+    enviarBuffer(buffer, instruccion, fd_conexion_server_memoria);
+    return;
 }
 
 void enviarPaqueteKernel(int fd_conexion, int instruccion, void* valoresAEnviar)
@@ -630,61 +601,13 @@ void enviarPaqueteKernel(int fd_conexion, int instruccion, void* valoresAEnviar)
             break;
     }
     
-    // Creo Paquete para enviar
-    t_paquete* paquete = malloc(sizeof(t_paquete));
-    paquete->codigo_operacion = instruccion;
-    paquete->buffer = buffer;
-
-    // Crear el stream final para enviar el socket
-    void* streamAEnviar = malloc(buffer->size + sizeof(int) + sizeof(uint32_t));
-    desplazamiento = 0;
-    memcpy (streamAEnviar + desplazamiento, &(paquete->codigo_operacion), sizeof(int)); // op code
-    desplazamiento += sizeof(int);
-    memcpy (streamAEnviar + desplazamiento, &(paquete->buffer->size), sizeof(uint32_t)); //size
-    desplazamiento += sizeof(uint32_t);
-    memcpy (streamAEnviar + desplazamiento, paquete->buffer->stream, paquete->buffer->size); // buffer
-
-    send(fd_conexion, streamAEnviar, (sizeof(int) + paquete->buffer->size + sizeof(uint32_t)), 0);
-
-    free(streamAEnviar);
-    free(paquete->buffer->stream);
-    free(paquete->buffer);
-    free(paquete);
+    enviarBuffer(buffer, instruccion, fd_conexion_server_dispatch);
 }
 
 /*RCVS*/
 void* recibirPaqueteKernel(int unSocket)
 {   
-    t_paquete* valoresSerializados = malloc(sizeof(t_paquete));
-    valoresSerializados->buffer = malloc(sizeof(t_buffer));
-        
-    // Recibimos el codigo de operacion
-    int bytesRecibidos = recv(unSocket, &(valoresSerializados->codigo_operacion), sizeof(int), MSG_WAITALL);
-    if (bytesRecibidos <= 0)
-    {
-        // El otro lado cerró la conexión o hubo un error
-        log_info(logger_cpu,"La conexión fue cerrada por kernel o hubo un error.");
-        free(valoresSerializados->buffer);
-        free(valoresSerializados);
-        return NULL;
-    }
-
-    // Recibir el tamaño del buffer
-    if (recv(unSocket, &(valoresSerializados->buffer->size), sizeof(uint32_t), MSG_WAITALL) <= 0) {
-        log_error(logger_cpu, "Error al recibir tamaño del buffer size");
-        free(valoresSerializados->buffer);
-        free(valoresSerializados);
-        return NULL;
-    }
-
-    valoresSerializados->buffer->stream = malloc(valoresSerializados->buffer->size);
-
-    if (recv(unSocket, valoresSerializados->buffer->stream, valoresSerializados->buffer->size, MSG_WAITALL) <= 0) {
-        log_error(logger_cpu, "Error al recibir el contenido del buffer stream");
-        free(valoresSerializados->buffer);
-        free(valoresSerializados);
-        return NULL;
-    }
+    t_paquete* valoresSerializados = recibir_paquete(fd_conexion_server_dispatch, logger_cpu, 1);
     
     void* streamAux = valoresSerializados->buffer->stream;
     void* valores = NULL;
@@ -705,44 +628,14 @@ void* recibirPaqueteKernel(int unSocket)
         break;
     }
 
-    free(valoresSerializados->buffer->stream);
-    free(valoresSerializados->buffer);
-    free(valoresSerializados);
+    eliminar_paquete(valoresSerializados);
 
     return valores;
 }
 
 void* recibirPaqueteMemoria(int unSocket)
 {   
-    t_paquete* valoresSerializados = malloc(sizeof(t_paquete));
-    valoresSerializados->buffer = malloc(sizeof(t_buffer));
-        
-    // Primero recibimos el codigo de operacion
-    int bytesRecibidos = recv(unSocket, &(valoresSerializados->codigo_operacion), sizeof(int), MSG_WAITALL);
-    if (bytesRecibidos <= 0)
-    {
-        // El otro lado cerró la conexión o hubo un error
-        log_info(logger_cpu,"La conexión fue cerrada por memoria o hubo un error.");
-        free(valoresSerializados->buffer);
-        free(valoresSerializados);
-        return NULL;
-    }
-
-    if (recv(unSocket, &(valoresSerializados->buffer->size), sizeof(uint32_t), MSG_WAITALL) <= 0) {
-        log_error(logger_cpu, "Error al recibir tamaño del buffer size Memoria");
-        free(valoresSerializados->buffer);
-        free(valoresSerializados);
-        return NULL;
-    }
-
-    valoresSerializados->buffer->stream = malloc(valoresSerializados->buffer->size);
-
-    if (recv(unSocket, valoresSerializados->buffer->stream, valoresSerializados->buffer->size, MSG_WAITALL) <= 0) {
-        log_error(logger_cpu, "Error al recibir el contenido del buffer stream Memoria");
-        free(valoresSerializados->buffer);
-        free(valoresSerializados);
-        return NULL;
-    }
+    t_paquete* valoresSerializados = recibir_paquete(fd_conexion_server_memoria, logger_cpu, 1);
 
     void* valores = NULL;
     void* streamAux = valoresSerializados->buffer->stream;
@@ -788,64 +681,39 @@ void* recibirPaqueteMemoria(int unSocket)
         int largo = 0;
         memcpy(&largo, streamAux, sizeof(int));
         streamAux += sizeof(int);
-
         char* marco_str = malloc(largo + 1);
         memcpy(marco_str, streamAux, largo);
         marco_str[largo] = '\0';
-
         valores = marco_str;
         break;
     case OK:
         break;
     }
 
-    free(valoresSerializados->buffer->stream);
-    free(valoresSerializados->buffer);
-    free(valoresSerializados);
+    eliminar_paquete(valoresSerializados);
 
     return valores;
-}
-
-void recibirOK(int unSocket)
-{
-    t_paquete* valoresSerializados = malloc(sizeof(t_paquete));
-    recv(unSocket, &(valoresSerializados->codigo_operacion), sizeof(int), MSG_WAITALL);
-    if(valoresSerializados->codigo_operacion == OK) log_info(logger_cpu,"respuesta OK");
-    else log_info(logger_cpu,"respuesta no OK");
-    free(valoresSerializados);
 }
 
 /* CHECK INTERRUPT */
 void chequeoInterrupcion(int pid)
 {   
-    t_paquete* valoresSerializados = malloc(sizeof(t_paquete));
-    valoresSerializados->buffer = malloc(sizeof(t_buffer));
-        
-    // Recibimos el codigo de operacion
-    int bytesRecibidos = recv(fd_conexion_server_interrupt, &(valoresSerializados->codigo_operacion), sizeof(int), MSG_DONTWAIT);
-    if (bytesRecibidos <= 0)
-    {
-        // El otro lado cerró la conexión o hubo un error
-        log_info(logger_cpu,"No llego ninguna interrupcion a CPU");
-        free(valoresSerializados->buffer);
-        free(valoresSerializados);
-        return;
-    }
+    t_paquete* valoresSerializados = recibir_paquete(fd_conexion_server_interrupt, logger_cpu, 0);
 
-    recv(fd_conexion_server_interrupt, &(valoresSerializados->buffer->size), sizeof(uint32_t), MSG_WAITALL);
-    valoresSerializados->buffer->stream = malloc(valoresSerializados->buffer->size);
-    recv(fd_conexion_server_interrupt, valoresSerializados->buffer->stream, valoresSerializados->buffer->size, MSG_WAITALL);
+    void* valores = NULL;
     void* streamAux = valoresSerializados->buffer->stream;
 
     int pid_recibido;
     memcpy(&pid_recibido, streamAux, sizeof(int));
 
-    if (valoresSerializados->codigo_operacion == INTERRUPCION && pid_recibido == pid && ciclo != 0)
+    if (valoresSerializados->codigo_operacion == INTERRUPCION && pid_recibido == pid)
     {
         log_info(logger_obligatorio_cpu, "## Llega interrupción al puerto Interrupt");
         enviarPaqueteKernel(fd_conexion_server_interrupt, INTERRUPCION, pid_pc);
         ciclo = 0;
     }
+
+    eliminar_paquete(valoresSerializados);
     
     return;
 }
