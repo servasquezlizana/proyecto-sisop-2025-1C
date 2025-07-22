@@ -98,7 +98,7 @@ int main(int argc, char *argv[]) {
     printf("Presione ENTER para comenzar la planificación\n");
     getchar();
 
-    test_syscall_io_manual();
+    //test_syscall_io_manual();
     
     // 9. Crear hilos de planificadores (largo, corto y mediano plazo)
     pthread_t hilo_largo_plazo, hilo_corto_plazo, hilo_mediano_plazo;
@@ -132,7 +132,7 @@ int main(int argc, char *argv[]) {
     return 0;
 }
 
-void test_syscall_io_manual() { //Hardcodea la SYSCALL IO IMPRESORA 4
+/*void test_syscall_io_manual() { //Hardcodea la SYSCALL IO IMPRESORA 4
     // Crear PCB simulado
     
     pcb* p1 = crear_pcb(90);
@@ -150,4 +150,4 @@ void test_syscall_io_manual() { //Hardcodea la SYSCALL IO IMPRESORA 4
     bloquear_por_io(p2, disp_impresora, 3); // Proceso 2 entra en cola
     bloquear_por_io(p3, disp_impresora, 4); // Proceso 3 entra en cola
     
-}
+}*/

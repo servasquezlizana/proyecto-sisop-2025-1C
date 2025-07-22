@@ -80,8 +80,6 @@ bool handshake_recibidos(int respuestaEsperada, int respuestaAEnviar, int fd_con
         return false;
     }
 
-    log_info(logger_memoria, "Handshake =%d", recibido);
-    log_info(logger_memoria, "Handshake =%d", respuestaEsperada);
 
     if (recibido == respuestaEsperada) {
     log_info(logger_memoria, "Handshake =%d", recibido);
@@ -128,12 +126,6 @@ t_paquete_kernel* recibir_paquete_kernel(int cliente_kernel){
         return NULL;
     }
 
-    log_info(logger_memoria, "recibio paquete");
-
-    // Envío confirmación al Kernel
-    /*int confirmacion = 1;
-    send(cliente_kernel, &confirmacion, sizeof(confirmacion), 0);
-*/
     return paquete;
 }
 
@@ -160,8 +152,6 @@ t_paquete_CPU* recibir_paquete_cpu(int cliente_CPU){
         return NULL;
     }
 
-    log_info(logger_memoria, "recibio size paquete: %d", paquete->buffer->size);
-
     paquete->buffer->stream = malloc(paquete->buffer->size);
     if (recv(cliente_CPU, paquete->buffer->stream, paquete->buffer->size, MSG_WAITALL) <= 0) {
         log_warning(logger_memoria, "Error al recibir stream del buffer");
@@ -171,12 +161,6 @@ t_paquete_CPU* recibir_paquete_cpu(int cliente_CPU){
         return NULL;
     }
 
-    log_info(logger_memoria, "recibio paquete");
-
-    // Envío confirmación al Kernel
-    /*int confirmacion = 1;
-    send(cliente_kernel, &confirmacion, sizeof(confirmacion), 0);
-*/
     return paquete;
 }
 
@@ -475,8 +459,6 @@ void asignar_marcos_a_tabla(t_nivel_tabla* tabla, int paginas_necesarias, int* p
                     marcos_libres[m] = true;
                     (*paginas_asignadas)++;
                     marco_asignado = true;
-
-                    log_info(logger_memoria, "Página %d asignada al marco %d", entrada->numero_pagina, m);
                     break;
                 }
             }
@@ -740,7 +722,6 @@ void recibir_lectura_memoria(int socket, t_paquete_CPU* paquete) {
     int tamanio;
 
     // Deserialización
-    // Deserialización
     int desplazamiento = 0;
     //paquete->buffer->stream = malloc(paquete->buffer->size);
 
@@ -777,7 +758,7 @@ void recibir_lectura_memoria(int socket, t_paquete_CPU* paquete) {
 
     // Validación de rango
     if (direccion_fisica + tamanio > config_data_memoria.TAM_MEMORIA) {
-        log_error(logger_memoria, "PID %d intento de escritura fuera de rango!", pid);
+        log_error(logger_memoria, "PID %d intento de lectura fuera de rango!", pid);
     }
 
     free(direccion_fisica_str);
@@ -806,17 +787,15 @@ void recibir_lectura_memoria(int socket, t_paquete_CPU* paquete) {
 void recibir_escritura_memoria(int socket, t_paquete_CPU* paquete) {
     int pid;
     char* direccion_fisica_str;
-    char* tamanio_str;
     char* contenido;
 
-    // Deserialización
     int desplazamiento = 0;
-    //paquete->buffer->stream = malloc(paquete->buffer->size);
 
+    // 1. PID
     memcpy(&pid, paquete->buffer->stream + desplazamiento, sizeof(int));
     desplazamiento += sizeof(int);
 
-    // Leer dirección física como string
+    // 2. Dirección física
     int df_len;
     memcpy(&df_len, paquete->buffer->stream + desplazamiento, sizeof(int));
     desplazamiento += sizeof(int);
@@ -826,35 +805,28 @@ void recibir_escritura_memoria(int socket, t_paquete_CPU* paquete) {
     direccion_fisica_str[df_len] = '\0';
     desplazamiento += df_len;
 
-    // Leer tamaño como string
-    int tam_len;
-    memcpy(&tam_len, paquete->buffer->stream + desplazamiento, sizeof(int));
+    // 3. Contenido (como string)
+    int tamanio_len;
+    memcpy(&tamanio_len, paquete->buffer->stream + desplazamiento, sizeof(int));
     desplazamiento += sizeof(int);
 
-    tamanio_str = malloc(tam_len + 1);
-    memcpy(tamanio_str, paquete->buffer->stream + desplazamiento, tam_len);
-    tamanio_str[tam_len] = '\0';
-    desplazamiento += tam_len;
+    contenido = malloc(tamanio_len + 1);
+    memcpy(contenido, paquete->buffer->stream + desplazamiento, tamanio_len);
+    contenido[tamanio_len] = '\0';
+    desplazamiento += tamanio_len;
 
-    int tamanio = atoi(tamanio_str);
-
-    // Leer contenido
-    contenido = malloc(tamanio + 1);
-    memcpy(contenido, paquete->buffer->stream + desplazamiento, tamanio);
-    contenido[tamanio] = '\0';
-
-    // Parsear dirección física: "5/3"
+    // Parsear dirección física: "marco/despl"
     int marco, desplazamiento_memoria;
     sscanf(direccion_fisica_str, "%d/%d", &marco, &desplazamiento_memoria);
     int direccion_fisica = marco * config_data_memoria.TAM_PAGINA + desplazamiento_memoria;
 
     // Validación de rango
-    if (direccion_fisica + tamanio > config_data_memoria.TAM_MEMORIA) {
-        log_error(logger_memoria, "PID %d intento de escritura fuera de rango!", pid);
+    if (direccion_fisica + tamanio_len > config_data_memoria.TAM_MEMORIA) {
+        log_error(logger_memoria, "PID %d intentó escribir fuera de rango: DF %d + %d > %d", pid, direccion_fisica, tamanio_len, config_data_memoria.TAM_MEMORIA);
     }
 
     // Escribir en memoria
-    memcpy(memoria_principal + direccion_fisica, contenido, tamanio);
+    memcpy(memoria_principal + direccion_fisica, contenido, tamanio_len);
 
     // Marcar bit de modificado
     char* pid_str = string_itoa(pid);
@@ -870,19 +842,19 @@ void recibir_escritura_memoria(int socket, t_paquete_CPU* paquete) {
     m->escrituras_memoria++;
     pthread_mutex_unlock(&metricas_mtx);
 
-    // Log
-    log_info(logger_memoria, "## Escritura Memoria - PID: %d - Marco: %d - Despl: %d - Tamaño: %d - Contenido: %s",
-             pid, marco, desplazamiento_memoria, tamanio, contenido);
+    log_info(logger_memoria, "## Escritura Memoria - PID: %d - Marco: %d - Despl: %d - Tam: %d - Contenido: %s",
+             pid, marco, desplazamiento_memoria, tamanio_len, contenido);
 
-    // Enviar OK con opcode correcto
+    // Enviar OK
     char* ok = strdup("OK");
     enviar_paquete_instruccion(socket, ok, OK, logger_memoria, config_data_memoria.RETARDO_MEMORIA);
+    free(ok);
 
-
+    // Liberación
     free(direccion_fisica_str);
-    free(tamanio_str);
     free(contenido);
 }
+
 
 
 void marcar_modificado_en_tabla(t_nivel_tabla* tabla, int marco) {
@@ -961,7 +933,6 @@ t_entrada_pagina* buscar_entrada_pagina(int pid, char** tokens) {
 
     for (int i = 0; i < config_data_memoria.CANTIDAD_NIVELES - 1; i++) {
         int idx = atoi(tokens[i]);
-        log_info(logger_memoria, "PID %d token %d", pid, idx);
 
         actual = list_get(actual->contenido.tablas_hijas, idx);
         if (!actual) {
@@ -1005,8 +976,6 @@ void recibir_marco(int socket, t_paquete_CPU* paquete) {
     char* direccion_logica = malloc(str_len + 1);
     memcpy(direccion_logica, paquete->buffer->stream + desplazamiento, str_len);
     direccion_logica[str_len] = '\0';
-
-    log_info(logger_memoria, "## Direccion logica recibida: %s", direccion_logica);
 
  
     char** tokens = string_split(direccion_logica, "/");
@@ -1077,14 +1046,11 @@ void recibir_actualizar_memoria(int socket, t_paquete_CPU* paquete) {
     int pid;
     memcpy(&pid, paquete->buffer->stream + desplazamiento, sizeof(int));
     desplazamiento += sizeof(int);
-    
-    log_info(logger_memoria, " PID: %d", pid);
 
     // Marco (int directo)
     int marco;
     memcpy(&marco, paquete->buffer->stream + desplazamiento, sizeof(int));
     desplazamiento += sizeof(int);
-    log_info(logger_memoria, " MARCO: %d", marco);
 
     // Longitud del contenido (int)
     int contenido_len;
