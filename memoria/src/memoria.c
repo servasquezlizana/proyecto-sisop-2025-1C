@@ -89,6 +89,7 @@ void* gestionar_hilo_kernel(void* arg) {
 
 int main() {
     config_data_memoria = inicializarConfiguracionMemoria();
+    swap_manager = inicializar_swap();
 
     t_log_level log_level = log_level_from_string(config_data_memoria.LOG_LEVEL);
     logger_memoria = log_create("memoria.log", "memoria", 1, log_level);
@@ -98,10 +99,6 @@ int main() {
 
     int cantidad_marcos = config_data_memoria.TAM_MEMORIA / config_data_memoria.TAM_PAGINA;
     marcos_libres = calloc(cantidad_marcos, sizeof(bool)); // Todos los marcos comienzan como libres (false)
-
-
-    FILE* archivo_swap = fopen(config_data_memoria.PATH_SWAPFILE, "ab+");
-    log_info(logger_memoria, "swapfile.bin verificado o creado correctamente");
 
     int servidor_memoria = iniciarServidorMemoria(config_data_memoria.PUERTO_ESCUCHA);
     log_info(logger_memoria, "Servidor de Memoria escuchando en puerto %d", config_data_memoria.PUERTO_ESCUCHA);
@@ -145,13 +142,10 @@ int main() {
             continue;
         }
 
-
-
     }
-
-    log_destroy(logger_memoria);
-    free(memoria_principal);
+    
+    finalizar_memoria();
     close(servidor_memoria);
-    fclose(archivo_swap);
     return 0;
+
 }
