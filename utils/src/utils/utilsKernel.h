@@ -176,11 +176,13 @@ t_dispositivo_io* buscar_dispositivo_io(char* nombre);
 
 bool existe_io(char* nombre);
 void bloquear_por_io(pcb* p, t_dispositivo_io* disp, int tiempo);
-bool dump_memoria(int pid);
 void crear_nuevo_proceso(char* archivo, int tamanio);
 char* leer_pseudocodigo(const char* path);
 bool enviar_proceso_a_memoria(int pid, int tamanio, char* path_archivo);
-
+void suspender_proceso_en_memoria(int pid);
+void desuspender_proceso_en_memoria(int pid, int tamanio);
+bool solicitar_memory_dump(int pid, int tamanio);
+void notificar_finalizacion_a_memoria(int pid);
 
 pcb* buscar_y_remover_de_lista_por_pid(t_list* lista, int pid);
 
