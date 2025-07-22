@@ -59,6 +59,8 @@ int iniciarServidorMemoria(int puerto)
                                 servinfo->ai_socktype,
                                 servinfo->ai_protocol);
 
+    setsockopt(socket_servidor, SOL_SOCKET, SO_REUSEPORT,&(int){1}, sizeof(int));
+
     // Asociamos el socket a un puerto
 
     bind(socket_servidor, servinfo->ai_addr, servinfo->ai_addrlen);

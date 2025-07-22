@@ -58,7 +58,6 @@ typedef enum{
     P_INSTRUCCION,
     W_MEM,
     R_MEM,
-    ACTUALIZAR_PC,
     TAM_PAGS,
     OK,
     ACTUALIZAR_MEM,
