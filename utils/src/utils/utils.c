@@ -45,6 +45,8 @@ int iniciar_servidor(char* ip, char* puerto, t_log * unLogger, char * conectado)
                              server_info->ai_socktype,
                              server_info->ai_protocol);
 
+    setsockopt(socket_servidor, SOL_SOCKET, SO_REUSEPORT, &(int){1}, sizeof(int)); // agregado para liberar puerto.
+
     bind(socket_servidor, server_info->ai_addr, server_info->ai_addrlen);
 
     listen(socket_servidor, SOMAXCONN);

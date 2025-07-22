@@ -5,9 +5,19 @@ int main(int argc, char* argv[]) {
     //nombre = "DISCO";
     iniciar_parametros_globales();
     iniciar_conexion_kernel();
-    while (peticion_kernel()); // Para cortar automáticamente el ciclo cuando el kernel se desconecta.
+    
+    // Hilo que recibe continuamente los pedidos de IO del kernel
+    pthread_t hilo_io;
+    pthread_create(&hilo_io, NULL, ciclo_peticion_kernel, NULL);
+    pthread_join(hilo_io, NULL);
+
     terminar_programa();
     return EXIT_SUCCESS;
+}
+
+void* ciclo_peticion_kernel(void* arg) {
+    while (peticion_kernel());  // Para que finalice correctamente
+    return NULL;
 }
 
 void iniciar_parametros_globales()

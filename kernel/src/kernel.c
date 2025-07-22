@@ -139,7 +139,7 @@ void test_syscall_io_manual() { //Hardcodea la SYSCALL IO IMPRESORA 4
     pcb* p2 = crear_pcb(91);
     pcb* p3 = crear_pcb(92);
 
-    t_dispositivo_io* disp_impresora = buscar_dispositivo_io("impresora");
+    t_dispositivo_io* disp_impresora = buscar_dispositivo_io("IMPRESORA");
 
     log_info(logger_kernel, "Probando syscall IO manual");
     if (!disp_impresora) {

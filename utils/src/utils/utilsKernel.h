@@ -172,6 +172,8 @@ char* recibir_mensaje_de_io(int socket_cliente, t_log * unLogger);
 void* hilo_esperar_respuesta_io(void* args);
 void test_syscall_io_manual();
 t_dispositivo_io* buscar_dispositivo_io(char* nombre);
+void replanificar_por_fin_de_io(int pid_recibido);
+bool enviar_a_io(t_dispositivo_io* disp, pcb* proceso);
 
 
 bool existe_io(char* nombre);

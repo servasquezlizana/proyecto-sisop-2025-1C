@@ -18,6 +18,7 @@ char* nombre;
 void iniciar_parametros_globales();
 void iniciar_conexion_kernel();
 void* canal_kernel(void* arg);
+void* ciclo_peticion_kernel(void* arg);
 bool peticion_kernel();
 void terminar_programa();
 
