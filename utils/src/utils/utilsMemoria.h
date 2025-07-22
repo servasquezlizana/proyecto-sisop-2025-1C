@@ -32,7 +32,6 @@ typedef struct
 
 typedef struct {
     int numero_pagina;
-    int presente;
     int marco;
     int usado; // Si esta en swap o no
     int modificado; // Para saber si es necesario modificar el SWAP 

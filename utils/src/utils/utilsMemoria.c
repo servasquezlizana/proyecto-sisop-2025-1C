@@ -309,7 +309,6 @@ t_nivel_tabla* crear_tabla_nivel(int nivel_actual, int* pagina_actual, int pagin
             t_entrada_pagina* entrada = malloc(sizeof(t_entrada_pagina));
             entrada->numero_pagina = (*pagina_actual)++;
             entrada->marco = -1;
-            entrada->presente = true;
             entrada->modificado = false;
             entrada->usado = true;
             list_add(tabla->contenido.entradas_pagina, entrada);
@@ -401,7 +400,7 @@ void liberar_tabla_nivel(t_nivel_tabla* tabla) {
     if (tabla->es_hoja) {
         for (int i = 0; i < list_size(tabla->contenido.entradas_pagina); i++) {
             t_entrada_pagina* entrada = list_get(tabla->contenido.entradas_pagina, i);
-            if (entrada->presente && entrada->marco != -1) {
+            if (entrada->marco != -1) {
                 marcos_libres[entrada->marco] = false;
             }
             free(entrada);
@@ -455,7 +454,6 @@ void asignar_marcos_a_tabla(t_nivel_tabla* tabla, int paginas_necesarias, int* p
             for (int m = 0; m < cantidad_marcos; m++) {
                 if (!marcos_libres[m]) {
                     entrada->marco = m;
-                    entrada->presente = true;
                     marcos_libres[m] = true;
                     (*paginas_asignadas)++;
                     marco_asignado = true;
@@ -466,7 +464,6 @@ void asignar_marcos_a_tabla(t_nivel_tabla* tabla, int paginas_necesarias, int* p
             if (!marco_asignado) {
                 log_error(logger_memoria, "No se pudo asignar marco a página %d. Memoria insuficiente", entrada->numero_pagina);
                 entrada->marco = -1;         // explícito, aunque ya estaba así
-                entrada->presente = false;   // por claridad
             }
         }
     } else {
@@ -861,7 +858,7 @@ void marcar_modificado_en_tabla(t_nivel_tabla* tabla, int marco) {
     if (tabla->es_hoja) {
         for (int i = 0; i < list_size(tabla->contenido.entradas_pagina); i++) {
             t_entrada_pagina* entrada = list_get(tabla->contenido.entradas_pagina, i);
-            if (entrada->marco == marco && entrada->presente) {
+            if (entrada->marco == marco) {
                 entrada->modificado = true;
                 return;
             }
@@ -995,8 +992,8 @@ void recibir_marco(int socket, t_paquete_CPU* paquete) {
     // 5. Buscar entrada de página
     t_entrada_pagina* entrada = buscar_entrada_pagina(pid, tokens);
 
-    if (!entrada || !entrada->presente) {
-        log_error(logger_memoria, "PID %d - Entrada no presente o inválida", pid);
+    if (!entrada) {
+        log_error(logger_memoria, "PID %d - Entrada inválida", pid);
         free(direccion_logica);
         string_iterate_lines(tokens, (void (*)(char*)) free);
         free(tokens);
@@ -1138,7 +1135,7 @@ void dump_memoria() {
         for (int j = 0; j < list_size(entradas); j++) {
             t_entrada_pagina* pag = list_get(entradas, j);
 
-            if (pag->presente) {
+            if (pag->usado) {
                 log_info(logger_memoria, "  Página %d -> Marco %d | U: %d M: %d",
                          pag->numero_pagina, pag->marco, pag->usado, pag->modificado);
             } else {
