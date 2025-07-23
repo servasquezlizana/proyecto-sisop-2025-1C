@@ -242,12 +242,9 @@ void test_syscall_io_manual();
 t_dispositivo_io* buscar_dispositivo_io(char* nombre);
 void replanificar_por_fin_de_io(int pid_recibido);
 bool enviar_a_io(t_dispositivo_io* disp, pcb* proceso);
-<<<<<<< HEAD
 pcb* buscar_pcb_por_pid(t_list* lista, int pid);
 
 
-=======
->>>>>>> dbd9f0da1852ddd12fc26f13de927af221c7412b
 bool existe_io(char* nombre);
 void bloquear_por_io(pcb* p, t_dispositivo_io* disp, int tiempo);
 

@@ -50,7 +50,7 @@ t_list* dispositivos_io;
 
 //int cliente_cpu_dispatch = -1;   // Socket para CPU Dispatch
 //int cliente_cpu_interrupt = -1;  // Socket para CPU Interrupt
-int cliente_io_global = -1;      // Socket para IO
+//int cliente_io_global = -1;      // Socket para IO
 
 // Función principal del Kernel
 
