@@ -4,8 +4,6 @@
 
 // Variables Globales
 
-int contador_pid = 0;
-
 // Logger y configuración
 t_log* logger_kernel;
 t_config* config;
@@ -34,6 +32,8 @@ pthread_mutex_t mutex_cola_blocked = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutex_cola_suspended_blocked = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutex_cola_exit = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutex_pid = PTHREAD_MUTEX_INITIALIZER;
+pthread_mutex_t mutex_asignaciones = PTHREAD_MUTEX_INITIALIZER;
+t_list* asignaciones_cpu;
 
 
 //LIsta y mutex de cpus multiples
@@ -55,14 +55,14 @@ int cliente_io_global = -1;      // Socket para IO
 // Función principal del Kernel
 
 int main(int argc, char *argv[]) {
-    argv[1] = "MEMORIA_IO";
-    argv[2] = "90";
-    /*
+    //argv[1] = "MEMORIA_IO";
+    //argv[2] = "90";
+    
     if (argc < 3) {
         printf("Cantidad de Argumentos Ingresados Invalida\n");
         exit(EXIT_FAILURE);
     }
-    */
+    
     char *archivo_pseudocodigo = argv[1];
     int tamanio_proceso = atoi(argv[2]);
 
@@ -109,8 +109,8 @@ int main(int argc, char *argv[]) {
 
 
     printf("Presione ENTER para comenzar la planificación\n");
-    //getchar();
-    sleep(3);
+    getchar();
+    //sleep(3);
     //test_syscall_io_manual();
     
     // 9. Crear hilos de planificadores (largo, corto y mediano plazo)
