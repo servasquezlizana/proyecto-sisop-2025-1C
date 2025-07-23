@@ -17,9 +17,14 @@ export PUERTO_KERNEL_IO="8003"
 # --- Rutas del Proyecto ---
 # OJO: Se asume que los scripts de prueba se ejecutan desde la carpeta /pruebas
 BASE_DIR=$(realpath ../)
+
 export PATH_INSTRUCCIONES="${BASE_DIR}/memoria/script-pruebas/"
 export PATH_DUMP="${BASE_DIR}/dumps/"
 export PATH_SWAPFILE="${BASE_DIR}/swap/swapfile.bin"
+export MEMORIA_PATH="${BASE_DIR}/memoria"
+export KERNEL_PATH="${BASE_DIR}/kernel"
+export CPU_PATH="${BASE_DIR}/cpu"
+export IO_PATH="${BASE_DIR}/io"
 
 # --- Nombres de los Binarios ---
 export MEMORIA_BIN="../memoria/bin/memoria"

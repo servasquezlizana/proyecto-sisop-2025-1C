@@ -100,16 +100,16 @@ echo "======== INICIANDO PRUEBA: ESTABILIDAD GENERAL ========"
 echo "======================================================="
 generate_configs
 
-${MEMORIA_BIN} ${MEMORIA_CONFIG_FILE} & sleep 1
-${KERNEL_BIN} "ESTABILIDAD_GENERAL" 0 & sleep 1
-${CPU_BIN} 1 ../cpu/cpu1.config &
-${CPU_BIN} 2 ../cpu/cpu2.config &
-${CPU_BIN} 3 ../cpu/cpu3.config &
-${CPU_BIN} 4 ../cpu/cpu4.config &
-${IO_BIN} "DISCO" ${IO_CONFIG_FILE} &
-${IO_BIN} "DISCO" ${IO_CONFIG_FILE} &
-${IO_BIN} "DISCO" ${IO_CONFIG_FILE} &
-${IO_BIN} "DISCO" ${IO_CONFIG_FILE} &
+(cd ${MEMORIA_PATH} && ${MEMORIA_BIN} &) && sleep 1
+(cd ${KERNEL_PATH} && ${KERNEL_BIN} "ESTABILIDAD_GENERAL" 0 &) && sleep 1
+(cd ${CPU_PATH} && ${CPU_BIN} 1 &) && sleep 1
+(cd ${CPU_PATH} && ${CPU_BIN} 2 &) && sleep 1
+(cd ${CPU_PATH} && ${CPU_BIN} 3 &) && sleep 1
+(cd ${CPU_PATH} && ${CPU_BIN} 4 &) && sleep 1
+(cd ${IO_PATH} && ${IO_BIN} "DISCO" &) && sleep 1
+(cd ${IO_PATH} && ${IO_BIN} "DISCO" &) && sleep 1
+(cd ${IO_PATH} && ${IO_BIN} "DISCO" &) && sleep 1
+(cd ${IO_PATH} && ${IO_BIN} "DISCO" &) && sleep 1
 
-echo -e "\n[ACCIÓN] Sistema iniciado. Déjalo correr un buen tiempo. Monitorea el uso de recursos con 'htop' para detectar memory leaks o esperas activas."
+echo -e "\n[ACCIÓN] Sistema iniciado. Déjalo correr un buen tiempo. Monitorea el uso de recursos con 'htop'."
 read -p "Presiona Enter para finalizar la prueba..."

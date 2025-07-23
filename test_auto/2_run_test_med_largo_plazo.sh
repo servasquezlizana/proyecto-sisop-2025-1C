@@ -61,10 +61,10 @@ generate_configs
 # --- Parte 1: FIFO ---
 echo -e "\n[PASO 1/2] Ejecutando con ALGORITMO_INGRESO_A_READY=FIFO."
 sed -i 's/ALGORITMO_INGRESO_A_READY=.*/ALGORITMO_INGRESO_A_READY=FIFO/' ${KERNEL_CONFIG_FILE}
-${MEMORIA_BIN} ${MEMORIA_CONFIG_FILE} & sleep 1
-${KERNEL_BIN} "PLANI_LYM_PLAZO" 0 & sleep 1
-${CPU_BIN} 1 ../cpu/cpu.config &
-${IO_BIN} "DISCO" ${IO_CONFIG_FILE} &
+(cd ${MEMORIA_PATH} && ${MEMORIA_BIN} &) && sleep 1
+(cd ${KERNEL_PATH} && ${KERNEL_BIN} "PLANI_LYM_PLAZO" 0 &) && sleep 1
+(cd ${CPU_PATH} && ${CPU_BIN} 1 &) && sleep 1
+(cd ${IO_PATH} && ${IO_BIN} "DISCO" &)
 echo -e "\n[ACCIÓN] Sistema iniciado. Espera a la finalización normal de los procesos."
 read -p "Presiona Enter para continuar con PMCP..."
 ./kill_all.sh && sleep 2
@@ -72,9 +72,9 @@ read -p "Presiona Enter para continuar con PMCP..."
 # --- Parte 2: PMCP ---
 echo -e "\n[PASO 2/2] Ejecutando con ALGORITMO_INGRESO_A_READY=PMCP."
 sed -i 's/ALGORITMO_INGRESO_A_READY=.*/ALGORITMO_INGRESO_A_READY=PMCP/' ${KERNEL_CONFIG_FILE}
-${MEMORIA_BIN} ${MEMORIA_CONFIG_FILE} & sleep 1
-${KERNEL_BIN} "PLANI_LYM_PLAZO" 0 & sleep 1
-${CPU_BIN} 1 ../cpu/cpu.config &
-${IO_BIN} "DISCO" ${IO_CONFIG_FILE} &
+(cd ${MEMORIA_PATH} && ${MEMORIA_BIN} &) && sleep 1
+(cd ${KERNEL_PATH} && ${KERNEL_BIN} "PLANI_LYM_PLAZO" 0 &) && sleep 1
+(cd ${CPU_PATH} && ${CPU_BIN} 1 &) && sleep 1
+(cd ${IO_PATH} && ${IO_BIN} "DISCO" &)
 echo -e "\n[ACCIÓN] Sistema iniciado. Espera a la finalización y verifica los logs."
 read -p "Presiona Enter para finalizar la prueba..."

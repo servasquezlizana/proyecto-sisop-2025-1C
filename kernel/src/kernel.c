@@ -55,12 +55,12 @@ int cliente_io_global = -1;      // Socket para IO
 // Función principal del Kernel
 
 int main(int argc, char *argv[]) {
-    argv[1] = "MEMORIA_IO";
-    argv[2] = "90";
-    /*    if (argc < 3) {
+    //argv[1] = "MEMORIA_IO";
+    //argv[2] = "90";
+    if (argc < 3) {
         printf("Cantidad de Argumentos Ingresados Invalida\n");
         exit(EXIT_FAILURE);
-    }*/
+    }
 
     char *archivo_pseudocodigo = argv[1];
     int tamanio_proceso = atoi(argv[2]);
@@ -108,8 +108,8 @@ int main(int argc, char *argv[]) {
 
 
     printf("Presione ENTER para comenzar la planificación\n");
-    getchar();
-
+    //getchar();
+    sleep(3);
     //test_syscall_io_manual();
     
     // 9. Crear hilos de planificadores (largo, corto y mediano plazo)
