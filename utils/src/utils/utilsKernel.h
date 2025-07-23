@@ -1,8 +1,7 @@
 #ifndef UTILS_KERNEL_H_
 #define UTILS_KERNEL_H_
 
-//Header con definiciones, estructuras y funciones auxiliares para el módulo Kernel.
-
+//Header con definiciones, estructuras y funciones auxiliares para el módulo Kernel
 
 #include <commons/log.h>
 #include <commons/config.h>
