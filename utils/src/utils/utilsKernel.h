@@ -55,7 +55,18 @@ typedef struct {
 } pcb;
 
 
+typedef struct {
+    int id_cpu;
+    int socket_dispatch;
+    int socket_interrupt;
+    bool ocupada;
+} cpu_conexion;
 
+
+typedef struct {
+    int socket_dispatch;
+    int id_cpu;
+} args_dispatch_cpu;
 
 typedef enum {
     PROCESSO,
@@ -90,6 +101,11 @@ typedef struct {
     int pid;
     t_dispositivo_io* dispositivo;
 } t_args_io;
+
+//LIsta y mutex para multiples cpu
+extern t_list* lista_cpus;
+extern pthread_mutex_t mutex_lista_cpus;
+
 
 // Lista y mutex para dispositivos io
 extern t_list* dispositivos_io; // dispositivos io
@@ -185,10 +201,29 @@ void suspender_proceso_en_memoria(int pid);
 void desuspender_proceso_en_memoria(int pid, int tamanio);
 bool solicitar_memory_dump(int pid, int tamanio);
 void notificar_finalizacion_a_memoria(int pid);
+void inicializar_lista_cpus();
+void inicializar_lista_mutex_cpus();
+void inicializar_lista_asignacion_cpus();
+
 
 pcb* buscar_y_remover_de_lista_por_pid(t_list* lista, int pid);
 
 void inspeccionar_pcb_serializado(void* , int);
+
+int obtener_socket_dispatch_para_enviar();
+void registrar_cpu_dispatch(int socket_dispatch);
+void enviar_interrupcion_a_cpu(int id_cpu, int pid);
+
+typedef struct {
+    int pid;
+    int id_cpu;
+} asignacion_cpu_proceso;
+
+extern t_list* asignaciones_cpu;
+extern pthread_mutex_t mutex_asignaciones;
+
+void enviar_interrupcion_a_pid(int pid);
+
 
 
 
