@@ -44,7 +44,7 @@ t_list* dispositivos_io;
 
 int cliente_cpu_dispatch = -1;   // Socket para CPU Dispatch
 int cliente_cpu_interrupt = -1;  // Socket para CPU Interrupt
-int cliente_io_global = -1;      // Socket para IO
+//int cliente_io_global = -1;      // Socket para IO
 
 // Función principal del Kernel
 
@@ -98,7 +98,7 @@ int main(int argc, char *argv[]) {
     printf("Presione ENTER para comenzar la planificación\n");
     getchar();
 
-    //test_syscall_io_manual();
+    test_syscall_io_manual();
     
     // 9. Crear hilos de planificadores (largo, corto y mediano plazo)
     pthread_t hilo_largo_plazo, hilo_corto_plazo, hilo_mediano_plazo;
@@ -131,23 +131,25 @@ int main(int argc, char *argv[]) {
     close(server_io);
     return 0;
 }
-
-/*void test_syscall_io_manual() { //Hardcodea la SYSCALL IO IMPRESORA 4
-    // Crear PCB simulado
-    
-    pcb* p1 = crear_pcb(90);
-    pcb* p2 = crear_pcb(91);
-    pcb* p3 = crear_pcb(92);
+/*
+void test_syscall_io_manual() { //Hardcodea la SYSCALL IO IMPRESORA 5000, IO IMPRESORA 500 e IO IMPRESORA 500
+     // Crear PCB simulados
+    pcb* p1 = crear_pcb(100);
+    pcb* p2 = crear_pcb(101);
+    pcb* p3 = crear_pcb(102);
 
     t_dispositivo_io* disp_impresora = buscar_dispositivo_io("IMPRESORA");
 
-    log_info(logger_kernel, "Probando syscall IO manual");
     if (!disp_impresora) {
-        log_error(logger_kernel, "Dispositivo no encontrado");
+        log_error(logger_kernel, "Dispositivo IO 'IMPRESORA' no encontrado");
         return;
     }
-    bloquear_por_io(p1, disp_impresora, 5); // Proceso 1 bloquea 5 ms
-    bloquear_por_io(p2, disp_impresora, 3); // Proceso 2 entra en cola
-    bloquear_por_io(p3, disp_impresora, 4); // Proceso 3 entra en cola
+
+    log_info(logger_kernel, "Probando desconexión de IO con procesos en cola");
+
+    bloquear_por_io(p1, disp_impresora, 10000);  // 10 segundos
+    bloquear_por_io(p2, disp_impresora, 500);   // queda en cola
+    bloquear_por_io(p3, disp_impresora, 500);   // queda en cola
     
-}*/
+}
+*/

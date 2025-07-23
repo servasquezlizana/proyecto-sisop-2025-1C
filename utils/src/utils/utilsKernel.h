@@ -82,7 +82,6 @@ typedef struct {
     int socket;
     bool ocupado;
     t_list* cola_espera; // lista de pcb*
-    pthread_mutex_t mutex;
 } t_dispositivo_io;
 
 typedef struct {
@@ -174,6 +173,7 @@ void test_syscall_io_manual();
 t_dispositivo_io* buscar_dispositivo_io(char* nombre);
 void replanificar_por_fin_de_io(int pid_recibido);
 bool enviar_a_io(t_dispositivo_io* disp, pcb* proceso);
+pcb* buscar_pcb_por_pid(t_list* lista, int pid);
 
 
 bool existe_io(char* nombre);
