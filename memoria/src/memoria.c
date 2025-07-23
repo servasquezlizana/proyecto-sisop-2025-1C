@@ -7,6 +7,10 @@ t_log *logger_memoria;
 pthread_mutex_t pseudocodigo_mtx;
 void *memoria_principal;
 config_memoria config_data_memoria;
+t_dictionary* paginas_en_swap;
+t_dictionary* tablas_por_pid;
+
+
 
 void *gestionar_hilo_cpu(void *arg)
 {
@@ -129,6 +133,10 @@ int main()
 
     pseudocodigo = dictionary_create();
     pthread_mutex_init(&pseudocodigo_mtx, NULL);
+    paginas_en_swap = dictionary_create();
+    tablas_por_pid = dictionary_create();
+
+
 
     while (1)
     {

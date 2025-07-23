@@ -120,6 +120,10 @@ extern void* memoria_principal;
 extern t_dictionary* metricas_por_pid; // clave = string del PID, valor = t_metricas_proceso*
 extern pthread_mutex_t metricas_mtx;
 extern t_swap_manager* swap_manager;
+extern t_dictionary* paginas_en_swap;
+extern t_dictionary* tablas_por_pid;
+
+
 
 
 
@@ -166,5 +170,7 @@ void procesar_disponibilidad_memoria(t_paquete_kernel*, int);
 void finalizar_memoria(void);
 t_swap_manager* inicializar_swap(void);
 t_entrada_pagina* buscar_entrada_pagina(int, char**);
-void escribir_paginas(t_nivel_tabla*, FILE*, int*, int*, t_metricas_proceso*);
+t_nivel_tabla* buscar_tabla_hoja(int pid);
+void escribir_paginas(t_nivel_tabla*, FILE*, int*, int*);
+int* intdup(int valor);
 #endif /* UTILSMEMORIA_H_ */

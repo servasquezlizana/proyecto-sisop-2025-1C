@@ -71,6 +71,8 @@ int iniciarServidorMemoria(int puerto)
 
     freeaddrinfo(servinfo);
 
+    printf("Memoria lista para recibir Cliente\n");
+
     return socket_servidor;
 }
 
@@ -291,7 +293,7 @@ void almacenar_pseudocodigo(int pid, char* nombre_archivo) {
 
 
 
-// **Deserializar mensaje de Kernel con pseudocódigo**
+// *Deserializar mensaje de Kernel con pseudocódigo*
 char* deserializar_crear_proceso(t_buffer* buffer, int* pid, int* tamanio) {
     int desplazamiento = 0;
 
@@ -367,6 +369,17 @@ t_nivel_tabla* crear_tabla_nivel(int nivel_actual, int* pagina_actual, int pagin
 
     return tabla;
 }
+t_nivel_tabla* buscar_tabla_hoja(int pid) {
+    char* clave_pid = string_itoa(pid);
+    t_nivel_tabla* tabla = dictionary_get(tablas_por_pid, clave_pid);
+    free(clave_pid);
+
+    while (!tabla->es_hoja)
+        tabla = list_get(tabla->contenido.tablas_hijas, 0);
+
+    return tabla;
+}
+
 
 void deserializar_buffer(int cliente, t_paquete_CPU* paquete, int* pid, int* tid, int* pc){
     int desplazamiento = 0;
@@ -581,16 +594,16 @@ void suspender_proceso(int pid) {
     // 1Obtenemos la lista de marcos asignados al proceso
     t_list* lista_marcos = dictionary_get(marcos_por_pid, clave_pid);  // 📦 buscamos marcos del proceso
     if (lista_marcos == NULL) {
-        log_warning(logger_memoria, "PID %d no tiene marcos asignados", pid);  // ⚠️ por si ya fue eliminado
+        log_warning(logger_memoria, "PID %d no tiene marcos asignados", pid);  // ⚠ por si ya fue eliminado
         free(clave_pid);
         return;
     }
 
      pthread_mutex_lock(&swap_manager->mutex);
-
+     t_list* paginas_swap = list_create();
     // Recorremos cada marco asignado y escribimos su contenido en el archivo de swap
     for (int i = 0; i < list_size(lista_marcos); i++) {
-        int* marco = list_get(lista_marcos, i);  // ➡️ marco físico de memoria
+        int* marco = list_get(lista_marcos, i);  // ➡ marco físico de memoria
         int pagina = i;  // 🧾 índice de la página lógica
         int offset = pid * 1000 + pagina * config_data_memoria.TAM_PAGINA;  // 📍posición en swapfile (por PID y página)
 
@@ -600,6 +613,8 @@ void suspender_proceso(int pid) {
 
         // Log informativo por cada página guardada
         log_info(logger_memoria, "PID %d: Página %d suspendida en swap (marco %d → offset %d)", pid, pagina, *marco, offset);
+        list_add(paginas_swap, intdup(pagina));
+
 
         marcos_libres[*marco] = true;  // marcar el marco como libre
     }
@@ -610,6 +625,7 @@ void suspender_proceso(int pid) {
     list_destroy_and_destroy_elements(lista_marcos, free);  // libera cada int* adentro de la lista
     dictionary_remove(marcos_por_pid, clave_pid);           // elimina el PID del diccionario de marcos
     log_info(logger_memoria, "PID %d suspendido correctamente: marcos liberados y swap actualizado", pid);
+
     // Incrementar métrica: bajadas a swap
     pthread_mutex_lock(&metricas_mtx);
     t_metricas_proceso* metricas = dictionary_get(metricas_por_pid, clave_pid);
@@ -621,65 +637,92 @@ void suspender_proceso(int pid) {
 
     free(clave_pid);  // liberar memoria dinámica usada como clave
 }
+int* intdup(int valor) {
+    int* ptr = malloc(sizeof(int));
+    *ptr = valor;
+    return ptr;
+}
+
 
 void reanudar_proceso(int pid, int tamanio, int cliente) {
-    // Calcular cuántas páginas necesita el proceso
     int paginas_necesarias = (tamanio + config_data_memoria.TAM_PAGINA - 1) / config_data_memoria.TAM_PAGINA;
-
     disponibilidad_memoria(tamanio, pid, cliente);
 
-    // Crear lista para guardar los marcos asignados
     t_list* lista_marcos = list_create();
+    char* clave_pid = string_itoa(pid);
 
-     pthread_mutex_lock(&swap_manager->mutex);
-
-    // Asignar marcos y leer contenido de swap
-    int asignados = 0;
-    for (int i = 0; i < (config_data_memoria.TAM_MEMORIA / config_data_memoria.TAM_PAGINA) && asignados < paginas_necesarias; i++) {
-        if (marcos_libres[i]) {
-            marcos_libres[i] = false;
-
-            // Calcular offset en el archivo swap
-            int pagina = asignados;
-            int offset = pid * 1000 + pagina * config_data_memoria.TAM_PAGINA;
-
-            // Leer contenido del swap (por ahora simulado)
-            char contenido[config_data_memoria.TAM_PAGINA];
-            fseek(swap_manager->archivo, offset, SEEK_SET);
-            fread(contenido, 1, config_data_memoria.TAM_PAGINA, swap_manager->archivo);
-
-            memcpy(memoria_principal + i * config_data_memoria.TAM_PAGINA, contenido, config_data_memoria.TAM_PAGINA);
-
-            // Loguear lo que hicimos (más adelante guardaríamos en memoria real)
-            log_info(logger_memoria, "PID %d: Página %d reanudada desde swap (marco %d ← offset %d)", pid, pagina, i, offset);
-
-            // Agregar marco a la lista
-            int* marco = malloc(sizeof(int));
-            *marco = i;
-            list_add(lista_marcos, marco);
-
-            asignados++;
-        }
+    t_list* paginas_en_archivo = dictionary_get(paginas_en_swap, clave_pid);
+    if (!paginas_en_archivo) {
+        log_warning(logger_memoria, "PID %d no tenía páginas en swap", pid);
+        free(clave_pid);
+        return;
     }
 
-      pthread_mutex_unlock(&swap_manager->mutex);
+    pthread_mutex_lock(&swap_manager->mutex);
 
-    // Guardar lista de marcos en el diccionario
-    char* clave_pid = string_itoa(pid);
+    for (int i = 0; i < list_size(paginas_en_archivo); i++) {
+        int nro_pagina = ((int)list_get(paginas_en_archivo, i));
+
+        // Buscar marco libre
+        int marco = -1;
+        for (int j = 0; j < (config_data_memoria.TAM_MEMORIA / config_data_memoria.TAM_PAGINA); j++) {
+            if (marcos_libres[j]) {
+                marco = j;
+                marcos_libres[j] = false;
+                break;
+            }
+        }
+
+        if (marco == -1) {
+            log_error(logger_memoria, "No hay marcos disponibles para PID %d", pid);
+            break;
+        }
+
+        // Calcular offset y leer del archivo
+        int offset = pid * 1000 + nro_pagina * config_data_memoria.TAM_PAGINA;
+        void* buffer = malloc(config_data_memoria.TAM_PAGINA);
+
+        fseek(swap_manager->archivo, offset, SEEK_SET);
+        fread(buffer, 1, config_data_memoria.TAM_PAGINA, swap_manager->archivo);
+
+        // Copiar en memoria
+        memcpy(memoria_principal + marco * config_data_memoria.TAM_PAGINA, buffer, config_data_memoria.TAM_PAGINA);
+        free(buffer);
+
+        // Actualizar tabla de páginas
+       t_nivel_tabla* tabla = buscar_tabla_hoja(pid);
+        t_entrada_pagina* entrada = list_get(tabla->contenido.entradas_pagina, nro_pagina);
+        entrada->marco = marco;
+        entrada->usado = 1;
+
+        int* ptr_marco = malloc(sizeof(int));
+        *ptr_marco = marco;
+        list_add(lista_marcos, ptr_marco);
+
+        log_info(logger_memoria, "PID %d: Página %d restaurada desde swap en marco %d", pid, nro_pagina, marco);
+    }
+
+    pthread_mutex_unlock(&swap_manager->mutex);
+
+    // Guardar marcos usados
     dictionary_put(marcos_por_pid, clave_pid, lista_marcos);
 
-    log_info(logger_memoria, "PID %d reanudado correctamente con %d páginas", pid, paginas_necesarias);
-    // Incrementar métrica: subidas a memoria
+    // Eliminar info de swap
+    list_destroy_and_destroy_elements(paginas_en_archivo, free);
+    dictionary_remove(paginas_en_swap, clave_pid);
+
+    // Metricas
+    log_info(logger_memoria, "PID %d reanudado correctamente", pid);
     pthread_mutex_lock(&metricas_mtx);
     t_metricas_proceso* metricas = dictionary_get(metricas_por_pid, clave_pid);
     if (metricas) {
-    metricas->subidas_a_memoria++;
-}
+        metricas->subidas_a_memoria++;
+    }
     pthread_mutex_unlock(&metricas_mtx);
 
     free(clave_pid);
-
 }
+
 // Finaliza un proceso: libera marcos, elimina entradas del diccionario, libera la tabla de paginas y limpia swap (opcional)
 void finalizar_proceso(int pid) {
     char* clave = string_itoa(pid);
@@ -1230,13 +1273,7 @@ void finalizar_memoria() {
 }
 
 
-void escribir_paginas_dump(t_nivel_tabla* nivel, FILE* dump, int* paginas_escritas_en_memoria, int* total_paginas, t_metricas_proceso* metricas) {
-    if (metricas) {
-        pthread_mutex_lock(&metricas_mtx);
-        metricas->accesos_tablas_paginas++;
-        pthread_mutex_unlock(&metricas_mtx);
-    }
-    
+static void escribir_paginas_dump(t_nivel_tabla* nivel, FILE* dump, int* paginas_escritas_en_memoria, int* total_paginas) {
     if (nivel->es_hoja) {
         for (int i = 0; i < list_size(nivel->contenido.entradas_pagina); i++) {
             t_entrada_pagina* entrada = list_get(nivel->contenido.entradas_pagina, i);
@@ -1256,7 +1293,7 @@ void escribir_paginas_dump(t_nivel_tabla* nivel, FILE* dump, int* paginas_escrit
         }
     } else {
         for (int i = 0; i < list_size(nivel->contenido.tablas_hijas); i++) {
-            escribir_paginas_dump(list_get(nivel->contenido.tablas_hijas, i), dump, paginas_escritas_en_memoria, total_paginas, metricas);
+            escribir_paginas_dump(list_get(nivel->contenido.tablas_hijas, i), dump, paginas_escritas_en_memoria, total_paginas);
         }
     }
 }
@@ -1266,7 +1303,6 @@ void escribir_paginas_dump(t_nivel_tabla* nivel, FILE* dump, int* paginas_escrit
 void dump_proceso(int pid) {
     char* pid_str = string_itoa(pid);
     t_nivel_tabla* tabla = dictionary_get(tablas_por_proceso, pid_str);
-    t_metricas_proceso* metricas = dictionary_get(metricas_por_pid, pid_str);
     free(pid_str);
 
     if (!tabla) {
@@ -1294,7 +1330,7 @@ void dump_proceso(int pid) {
     int total_paginas = 0;
 
 
-    escribir_paginas_dump(tabla, dump, &paginas_en_memoria, &total_paginas, metricas);
+    escribir_paginas_dump(tabla, dump, &paginas_en_memoria, &total_paginas);
 
     fclose(dump);
 
