@@ -61,10 +61,10 @@ generate_configs
 # --- Parte 1: FIFO ---
 echo -e "\n[PASO 1/2] Ejecutando con algoritmo de TLB FIFO."
 sed -i 's/REEMPLAZO_TLB=.*/REEMPLAZO_TLB=FIFO/' ../cpu/cpu1.config
-${MEMORIA_BIN} ${MEMORIA_CONFIG_FILE} & sleep 1
-${KERNEL_BIN} "MEMORIA_BASE" 256 & sleep 1
-${CPU_BIN} 1 ../cpu/cpu1.config &
-${IO_BIN} "DISCO" ${IO_CONFIG_FILE} &
+(cd ${MEMORIA_PATH} && ${MEMORIA_BIN} &) && sleep 1
+(cd ${KERNEL_PATH} && ${KERNEL_BIN} "MEMORIA_BASE" 256 &) && sleep 1
+(cd ${CPU_PATH} && ${CPU_BIN} 1 &) && sleep 1
+(cd ${IO_PATH} && ${IO_BIN} "DISCO" &)
 echo -e "\n[ACCIÓN] Sistema iniciado. Esperar a que el proceso finalice."
 read -p "Presiona Enter para continuar con LRU..."
 ./kill_all.sh && sleep 2
@@ -72,10 +72,9 @@ read -p "Presiona Enter para continuar con LRU..."
 # --- Parte 2: LRU ---
 echo -e "\n[PASO 2/2] Ejecutando con algoritmo de TLB LRU."
 sed -i 's/REEMPLAZO_TLB=.*/REEMPLAZO_TLB=LRU/' ../cpu/cpu1.config
-${MEMORIA_BIN} ${MEMORIA_CONFIG_FILE} & sleep 1
-${KERNEL_BIN} "MEMORIA_BASE" 256 & sleep 1
-${CPU_BIN} 1 ../cpu/cpu1.config &
-${IO_BIN} "DISCO" ${IO_CONFIG_FILE} &
+(cd ${MEMORIA_PATH} && ${MEMORIA_BIN} &) && sleep 1
+(cd ${KERNEL_PATH} && ${KERNEL_BIN} "MEMORIA_BASE" 256 &) && sleep 1
+(cd ${CPU_PATH} && ${CPU_BIN} 1 &) && sleep 1
+(cd ${IO_PATH} && ${IO_BIN} "DISCO" &)
 echo -e "\n[ACCIÓN] Sistema iniciado. Esperar a que el proceso finalice."
 read -p "Presiona Enter para finalizar la prueba..."
-

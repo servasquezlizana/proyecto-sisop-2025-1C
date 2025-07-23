@@ -4,8 +4,6 @@
 
 // Variables Globales
 
-int contador_pid = 0;
-
 // Logger y configuración
 t_log* logger_kernel;
 t_config* config;
@@ -34,6 +32,14 @@ pthread_mutex_t mutex_cola_blocked = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutex_cola_suspended_blocked = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutex_cola_exit = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutex_pid = PTHREAD_MUTEX_INITIALIZER;
+pthread_mutex_t mutex_asignaciones = PTHREAD_MUTEX_INITIALIZER;
+t_list* asignaciones_cpu;
+
+
+//LIsta y mutex de cpus multiples
+t_list* lista_cpus;
+pthread_mutex_t mutex_lista_cpus = PTHREAD_MUTEX_INITIALIZER;
+
 
 // Lista y mutex de dispositivos io
 pthread_mutex_t mutex_lista_dispositivos_io = PTHREAD_MUTEX_INITIALIZER;
@@ -42,20 +48,21 @@ t_list* dispositivos_io;
 
 // Conexiones a módulos externos
 
-int cliente_cpu_dispatch = -1;   // Socket para CPU Dispatch
-int cliente_cpu_interrupt = -1;  // Socket para CPU Interrupt
-//int cliente_io_global = -1;      // Socket para IO
+//int cliente_cpu_dispatch = -1;   // Socket para CPU Dispatch
+//int cliente_cpu_interrupt = -1;  // Socket para CPU Interrupt
+int cliente_io_global = -1;      // Socket para IO
 
 // Función principal del Kernel
 
 int main(int argc, char *argv[]) {
-    argv[1] = "MEMORIA_IO";
-    argv[2] = "90";
-    /*    if (argc < 3) {
+    //argv[1] = "MEMORIA_IO";
+    //argv[2] = "90";
+    
+    if (argc < 3) {
         printf("Cantidad de Argumentos Ingresados Invalida\n");
         exit(EXIT_FAILURE);
-    }*/
-
+    }
+    
     char *archivo_pseudocodigo = argv[1];
     int tamanio_proceso = atoi(argv[2]);
 
@@ -95,10 +102,16 @@ int main(int argc, char *argv[]) {
     inicializar_lista_dispositivos_io();
     inicializar_lista_mutex_dispositivos_io();
 
+    // Inicializar lista y mutex de cpus
+    inicializar_lista_cpus();
+    inicializar_lista_mutex_cpus();
+    inicializar_lista_asignacion_cpus();
+
+
     printf("Presione ENTER para comenzar la planificación\n");
     getchar();
-
-    test_syscall_io_manual();
+    //sleep(3);
+    //test_syscall_io_manual();
     
     // 9. Crear hilos de planificadores (largo, corto y mediano plazo)
     pthread_t hilo_largo_plazo, hilo_corto_plazo, hilo_mediano_plazo;

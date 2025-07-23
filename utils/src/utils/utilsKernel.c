@@ -1,15 +1,17 @@
-
 #include "utilsKernel.h"
 #define SOLICITAR_MEMORIA 1
 
 
 // VARIABLES GLOBALES
 
-config_kernel config_kernel_global; // Configuración global del kernel
+// Configuración global del kernel
+config_kernel config_kernel_global;
+
+// Contador global de PID
+int contador_pid = 0;
 
 
 // FUNCIONES DE CONFIGURACIÓN Y HANDSHAKE
-
 
 // Carga la configuración del kernel desde el archivo kernel.config
 config_kernel cargar_config_kernel() {
@@ -52,9 +54,81 @@ void handshake_recibidos(int codigo_esperado, int socket) {
     log_info(logger_kernel, "Handshake exitoso con código %d en socket %d", codigo_recibido, socket);
 }
 
+// FUNCIONES DE INICIALIZACIÓN Y DESTRUCCIÓN DE COLAS Y LISTAS
+
+// Inicializa todas las colas de planificación
+void inicializar_colas_planificacion() {
+    cola_new = list_create();
+    cola_ready = list_create();
+    cola_exec = list_create();
+    cola_blocked = list_create();
+    cola_suspended_ready = list_create();
+    cola_suspended_blocked = list_create();
+    cola_exit = list_create();
+}
+
+// Inicializa la lista de dispositivos io
+void inicializar_lista_dispositivos_io(){
+    dispositivos_io = list_create();
+}
+
+// Inicializa el mutex para la lista de dispositivos io
+void inicializar_lista_mutex_dispositivos_io(){
+    pthread_mutex_init(&mutex_lista_dispositivos_io, NULL);
+}
+
+// Inicializa la lista de cpus
+void inicializar_lista_cpus(){
+    lista_cpus = list_create();
+}
+
+// Inicializa el mutex para la lista de cpus
+void inicializar_lista_mutex_cpus(){
+    pthread_mutex_init(&mutex_lista_cpus, NULL);
+}
+
+// Inicializa la lista de asignaciones de CPU a procesos
+void inicializar_lista_asignacion_cpus(){
+    asignaciones_cpu = list_create();
+}
+
+// Inicializa los mutex de las colas principales
+void inicializar_colas_mutex_planificacion(){
+    pthread_mutex_init(&mutex_cola_new, NULL);
+    pthread_mutex_init(&mutex_cola_ready, NULL);
+    pthread_mutex_init(&mutex_cola_suspended_ready, NULL);
+}
+
+// Libera la memoria de todas las colas y sus elementos
+void destruir_colas_planificacion() {
+    list_destroy_and_destroy_elements(cola_new, free);
+    list_destroy_and_destroy_elements(cola_ready, free);
+    list_destroy_and_destroy_elements(cola_exec, free);
+    list_destroy_and_destroy_elements(cola_blocked, free);
+    list_destroy_and_destroy_elements(cola_suspended_ready, free);
+    list_destroy_and_destroy_elements(cola_suspended_blocked, free);
+    list_destroy_and_destroy_elements(cola_exit, free);
+}
+
+// Libera los mutex de las colas principales
+void destruir_colas_mutex_planificacion(){
+    pthread_mutex_destroy(&mutex_cola_new);
+    pthread_mutex_destroy(&mutex_cola_ready);
+    pthread_mutex_destroy(&mutex_cola_suspended_ready);
+} 
+
+// Libera la lista y el mutex de dispositivos IO
+void destruir_lista_y_mutex_dispositivos_io(){
+    pthread_mutex_destroy(&mutex_lista_dispositivos_io);
+    list_destroy_and_destroy_elements(dispositivos_io, free);
+}
+
+// Libera los semáforos utilizados
+void destruir_semaforos(){
+    sem_destroy(&sem_procesos_en_new_o_suspended_ready);
+}
 
 // FUNCIONES DE PCB Y ESTADOS
-
 
 // Crea un nuevo PCB con el PID indicado e inicializa sus métricas
 pcb* crear_pcb(unsigned int pid) {
@@ -107,65 +181,7 @@ void imprimir_metricas(pcb* pcb) {
     }
 }
 
-
 // FUNCIONES DE COLAS Y SINCRONIZACIÓN
-
-
-// Inicializa todas las colas de planificación
-void inicializar_colas_planificacion() {
-    cola_new = list_create();
-    cola_ready = list_create();
-    cola_exec = list_create();
-    cola_blocked = list_create();
-    cola_suspended_ready = list_create();
-    cola_suspended_blocked = list_create();
-    cola_exit = list_create();
-}
-
-// Inicializa la lista de dispositivos io
-void inicializar_lista_dispositivos_io(){
-    dispositivos_io = list_create();
-}
-
-// Inicializa el mutex para la lista de dispositivos io
-void inicializar_lista_mutex_dispositivos_io(){
-    pthread_mutex_init(&mutex_lista_dispositivos_io, NULL);
-}
-
-// Inicializa los mutex de las colas principales
-void inicializar_colas_mutex_planificacion(){
-    pthread_mutex_init(&mutex_cola_new, NULL);
-    pthread_mutex_init(&mutex_cola_ready, NULL);
-    pthread_mutex_init(&mutex_cola_suspended_ready, NULL);
-}
-
-// Libera la memoria de todas las colas y sus elementos
-void destruir_colas_planificacion() {
-    list_destroy_and_destroy_elements(cola_new, free);
-    list_destroy_and_destroy_elements(cola_ready, free);
-    list_destroy_and_destroy_elements(cola_exec, free);
-    list_destroy_and_destroy_elements(cola_blocked, free);
-    list_destroy_and_destroy_elements(cola_suspended_ready, free);
-    list_destroy_and_destroy_elements(cola_suspended_blocked, free);
-    list_destroy_and_destroy_elements(cola_exit, free);
-}
-
-// Libera los mutex de las colas principales
-void destruir_colas_mutex_planificacion(){
-    pthread_mutex_destroy(&mutex_cola_new);
-    pthread_mutex_destroy(&mutex_cola_ready);
-    pthread_mutex_destroy(&mutex_cola_suspended_ready);
-} 
-
-void destruir_lista_y_mutex_dispositivos_io(){
-    pthread_mutex_destroy(&mutex_lista_dispositivos_io);
-    list_destroy_and_destroy_elements(dispositivos_io, free);
-}
-
-// Libera los semáforos utilizados
-void destruir_semaforos(){
-    sem_destroy(&sem_procesos_en_new_o_suspended_ready);
-}
 
 // Mueve un proceso de una lista a otra y cambia su estado
 void mover_proceso(t_list* origen, t_list* destino, pcb* proceso, estado_proceso nuevo_estado) {
@@ -176,98 +192,6 @@ void mover_proceso(t_list* origen, t_list* destino, pcb* proceso, estado_proceso
     list_add(destino, proceso);
     cambiar_estado(proceso, nuevo_estado);
 }
-
-
-// FUNCIONES DE MEMORIA Y PCB
-
-
-// Consulta a memoria si hay espacio disponible para el proceso
-bool memoria_disponible(int pid, int tamanio) {
-   int conexion = crear_conexion(config_kernel_global.IP_MEMORIA, config_kernel_global.PUERTO_MEMORIA, logger_kernel, "memoria");
-   enviarHandshake(3, 1, conexion);
-   if (conexion < 0){
-       log_error(logger_kernel, "No se pudo conectar con memoria para consultar espacio disponible..");
-       return false;
-   }
-   int codigo = CONSULTAR_DISPONIBILIDAD_MEMORIA;
-   log_info(logger_kernel, "Consultando si hay memoria disponible..");
-  
-   //tengo que enviarle un paquete con pid y tamanio del proceso
-
-   t_paquete* paquete = crear_paquete();
-   paquete->codigo_operacion = codigo;
-   agregar_a_paquete(paquete, &pid, sizeof(int));
-   agregar_a_paquete(paquete, &tamanio, sizeof(int));
-
-   enviar_paquete(paquete, conexion, logger_kernel);
-   eliminar_paquete(paquete);
-  
-   int respuesta;
-   if (recv(conexion, &respuesta, sizeof(int), 0) <= 0) {
-       log_error(logger_kernel, "Error al recibir la respuesta de Memoria.");
-       close(conexion);
-       return false;
-   }
-   close(conexion);
-   if (respuesta != 1) {
-       log_error(logger_kernel, "No hay memoria disponible para el proceso PID=%d", pid);
-       return false;
-   }
-   log_info(logger_kernel, "Hay memoria disponible para el proceso PID=%d", pid);
-   return true;
-}
-
-
-// Serializa un PCB para enviarlo por socket
-void* serializar_pcb(pcb* proceso, int* bytes) {
-    //*bytes = sizeof(int) * 2 + sizeof(time_t) + sizeof(int);
-    *bytes = sizeof(int) * 2;
-    void* buffer = malloc(*bytes);
-    int offset = 0;
-    memcpy(buffer + offset, &(proceso->pid), sizeof(int)); offset += sizeof(int);
-    memcpy(buffer + offset, &(proceso->pc), sizeof(int)); offset += sizeof(int);
-    //memcpy(buffer + offset, &(proceso->tiempo_inicio_estado), sizeof(time_t)); offset += sizeof(time_t);
-    //memcpy(buffer + offset, &(proceso->memoria_requerida), sizeof(int)); offset += sizeof(int);
-    return buffer;
-}
-
-// Envía un PCB serializado a la CPU por el socket de dispatch
-void enviar_a_cpu(pcb* proceso) {
-    int size;
-    void* buffer = serializar_pcb(proceso, &size);
-
-    inspeccionar_pcb_serializado(buffer, size);
-
-    int cod_op = PROCESSO;
-
-    t_paquete* paquete = crear_paquete();
-    paquete->codigo_operacion = cod_op;
-
-    agregar_a_paquete(paquete, buffer, size);
-    enviar_paquete(paquete, cliente_cpu_dispatch,logger_kernel);
-    eliminar_paquete(paquete);
-    
-    log_info(logger_kernel, "[DISPATCH] Enviado PCB PID=%d a CPU", proceso->pid);
-    free(buffer);
-}
-
-//FUNCION DE TEST DE PCB
-void inspeccionar_pcb_serializado(void* buffer, int size) {
-    int offset = 0;
-
-    int pid;
-    memcpy(&pid, buffer + offset, sizeof(int));
-    offset += sizeof(int);
-    printf("PID: %d\n", pid);
-
-    int pc;
-    memcpy(&pc, buffer + offset, sizeof(int));
-    offset += sizeof(int);
-    printf("Program Counter: %d\n", pc);
-
-    printf("Tamaño total del buffer: %d, leído: %d\n", size, offset);
-}
-
 
 // Busca y remueve un proceso de la cola EXEC por PID
 pcb* buscar_y_remover_de_exec(int pid) {
@@ -292,6 +216,118 @@ pcb* buscar_y_remover_de_lista_por_pid(t_list* lista, int pid) {
     return NULL;
 }
 
+// FUNCIONES DE MEMORIA Y PCB
+
+// Consulta a memoria si hay espacio disponible para el proceso
+bool memoria_disponible(int pid, int tamanio) {
+    int conexion = crear_conexion(config_kernel_global.IP_MEMORIA, config_kernel_global.PUERTO_MEMORIA, logger_kernel, "memoria");
+    enviarHandshake(3, 1, conexion);
+    if (conexion < 0){
+        log_error(logger_kernel, "No se pudo conectar con memoria para consultar espacio disponible..");
+        return false;
+    }
+    int codigo = CONSULTAR_DISPONIBILIDAD_MEMORIA;
+    log_info(logger_kernel, "Consultando si hay memoria disponible..");
+    
+   // Enviar paquete con pid y tamaño del proceso
+    t_paquete* paquete = crear_paquete();
+    paquete->codigo_operacion = codigo;
+    agregar_a_paquete(paquete, &pid, sizeof(int));
+    agregar_a_paquete(paquete, &tamanio, sizeof(int));
+
+    enviar_paquete(paquete, conexion, logger_kernel);
+    eliminar_paquete(paquete);
+    
+    int respuesta;
+    if (recv(conexion, &respuesta, sizeof(int), 0) <= 0) {
+        log_error(logger_kernel, "Error al recibir la respuesta de Memoria.");
+        close(conexion);
+        return false;
+    }
+    close(conexion);
+    if (respuesta != 1) {
+        log_error(logger_kernel, "No hay memoria disponible para el proceso PID=%d", pid);
+        return false;
+    }
+    log_info(logger_kernel, "Hay memoria disponible para el proceso PID=%d", pid);
+    return true;
+}
+
+// Serializa un PCB para enviarlo por socket
+void* serializar_pcb(pcb* proceso, int* bytes) {
+    *bytes = sizeof(int) * 2;
+    void* buffer = malloc(*bytes);
+    int offset = 0;
+    memcpy(buffer + offset, &(proceso->pid), sizeof(int)); offset += sizeof(int);
+    memcpy(buffer + offset, &(proceso->pc), sizeof(int)); offset += sizeof(int);
+    return buffer;
+}
+
+// Envía un PCB serializado a la CPU por el socket de dispatch
+void enviar_a_cpu(pcb* proceso) {
+    int size;
+    void* buffer = serializar_pcb(proceso, &size);
+
+    inspeccionar_pcb_serializado(buffer, size);
+
+    int cod_op = PROCESSO;
+
+    t_paquete* paquete = crear_paquete();
+    paquete->codigo_operacion = cod_op;
+    agregar_a_paquete(paquete, buffer, size);
+
+    int socket_destino = -1;
+    int id_cpu = -1;
+
+    // Buscar una CPU libre
+    pthread_mutex_lock(&mutex_lista_cpus);
+    for (int i = 0; i < list_size(lista_cpus); i++) {
+        cpu_conexion* cpu = list_get(lista_cpus, i);
+        if (!cpu->ocupada) {
+            cpu->ocupada = true;
+            socket_destino = cpu->socket_dispatch;
+            id_cpu = cpu->id_cpu;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&mutex_lista_cpus);
+
+    if (socket_destino == -1) {
+        log_error(logger_kernel, "[DISPATCH] No hay CPU libre para enviar el proceso PID=%d", proceso->pid);
+    } else {
+        // Guardar asignación PID -> CPU
+        asignacion_cpu_proceso* asignacion = malloc(sizeof(asignacion_cpu_proceso));
+        asignacion->pid = proceso->pid;
+        asignacion->id_cpu = id_cpu;
+
+        pthread_mutex_lock(&mutex_asignaciones);
+        list_add(asignaciones_cpu, asignacion);
+        pthread_mutex_unlock(&mutex_asignaciones);
+
+        enviar_paquete(paquete, socket_destino, logger_kernel);
+        log_info(logger_kernel, "[DISPATCH] Enviado PCB PID=%d a CPU %d (socket %d)", proceso->pid, id_cpu, socket_destino);
+    }
+
+    eliminar_paquete(paquete);
+    free(buffer);
+}
+
+// Inspecciona el contenido serializado de un PCB (debug)
+void inspeccionar_pcb_serializado(void* buffer, int size) {
+    int offset = 0;
+
+    int pid;
+    memcpy(&pid, buffer + offset, sizeof(int));
+    offset += sizeof(int);
+    printf("PID: %d\n", pid);
+
+    int pc;
+    memcpy(&pc, buffer + offset, sizeof(int));
+    offset += sizeof(int);
+    printf("Program Counter: %d\n", pc);
+
+    printf("Tamaño total del buffer: %d, leído: %d\n", size, offset);
+}
 
 // Solamente busca un proceso por PID
 pcb* buscar_pcb_por_pid(t_list* lista, int pid) {
@@ -305,7 +341,6 @@ pcb* buscar_pcb_por_pid(t_list* lista, int pid) {
 }
 
 // PLANIFICADORES
-
 
 // Planificador de largo plazo: mueve procesos de NEW/SUSPENDED_READY a READY según el algoritmo configurado
 void* planificador_largo_plazo(void* arg) {
@@ -338,7 +373,6 @@ void* planificador_largo_plazo(void* arg) {
         pthread_mutex_unlock(&mutex_cola_suspended_ready);
 
         // Algoritmo FIFO
-        
         if (strcmp(config.ALGORITMO_INGRESO_A_READY, "FIFO") == 0) {
             pthread_mutex_lock(&mutex_cola_new);
             if (!list_is_empty(cola_new)) {
@@ -417,23 +451,53 @@ double estimar_rafaga(pcb* proceso) {
 void* planificador_corto_plazo(void* arg) {
     while (1) {
         sem_wait(&sem_procesos_en_ready);
+
         pthread_mutex_lock(&mutex_cola_ready);
         pcb* p = NULL;
+
         if (strcmp(config_kernel_global.ALGORITMO_CORTO_PLAZO, "FIFO") == 0) {
             p = list_remove(cola_ready, 0);
+
         } else if (strcmp(config_kernel_global.ALGORITMO_CORTO_PLAZO, "SJF") == 0 ||
-                   strcmp(config_kernel_global.ALGORITMO_CORTO_PLAZO, "SRT") == 0) {
+                    strcmp(config_kernel_global.ALGORITMO_CORTO_PLAZO, "SRT") == 0) {
             int idx = obtener_indice_sjf();
             p = list_remove(cola_ready, idx);
         }
+
         pthread_mutex_unlock(&mutex_cola_ready);
         if (p == NULL) continue;
+
+        // Lógica especial para SRT: interrumpir si el nuevo proceso tiene menor estimación
+        if (strcmp(config_kernel_global.ALGORITMO_CORTO_PLAZO, "SRT") == 0) {
+            pthread_mutex_lock(&mutex_cola_exec);
+            if (!list_is_empty(cola_exec)) {
+                pcb* ejecutando = list_get(cola_exec, 0); // Asumimos 1 proceso en ejecución por CPU
+
+                if (estimar_rafaga(p) < estimar_rafaga(ejecutando)) {
+                    log_info(logger_kernel, "Preempción SRT: PID %d interrumpe a PID %d", p->pid, ejecutando->pid);
+                    enviar_interrupcion_a_pid(ejecutando->pid);
+
+                    // Reinsertar el nuevo proceso en READY al frente
+                    pthread_mutex_lock(&mutex_cola_ready);
+                    list_add_in_index(cola_ready, 0, p);
+                    pthread_mutex_unlock(&mutex_cola_ready);
+
+                    pthread_mutex_unlock(&mutex_cola_exec);
+                    continue;
+                }
+            }
+            pthread_mutex_unlock(&mutex_cola_exec);
+        }
+
+        // Agregar a EXEC y enviar a CPU
         pthread_mutex_lock(&mutex_cola_exec);
         list_add(cola_exec, p);
         cambiar_estado(p, EXEC);
         pthread_mutex_unlock(&mutex_cola_exec);
+
         enviar_a_cpu(p);
     }
+
     return NULL;
 }
 
@@ -480,9 +544,7 @@ void* planificador_mediano_plazo(void* arg) {
     return NULL;
 }
 
-
 // HANDLERS DE SERVICIOS (DISPATCH, INTERRUPT, IO)
-
 
 // Handler de DISPATCH (CPU): recibe syscalls y operaciones de la CPU
 void* atender_dispatch(void* ptr_socket) {
@@ -498,7 +560,7 @@ void* atender_dispatch(void* ptr_socket) {
         enviarHandshake(2, 1, socket_cpu);
         log_info(logger_kernel, "Handshake exitoso con CPU DISPATCH (socket %d)", socket_cpu);
 
-        cliente_cpu_dispatch = socket_cpu; //AGREGO PARA PODER ENVIAR PROCESO EN enviar_a_cpu()
+        registrar_cpu_dispatch(socket_cpu);
 
         t_paquete* paquete = malloc(sizeof(t_paquete));
         paquete->buffer = malloc(sizeof(t_buffer));
@@ -618,7 +680,31 @@ void* atender_dispatch(void* ptr_socket) {
                         imprimir_metricas(p);
                         notificar_finalizacion_a_memoria(p->pid);
 
-                    } else if (strcmp(partes[0], "INIT_PROC") == 0) {
+                        // Marcar CPU como libre y eliminar asignación PID->CPU
+                        pthread_mutex_lock(&mutex_lista_cpus);
+                        pthread_mutex_lock(&mutex_asignaciones);
+
+                        for (int i = 0; i < list_size(asignaciones_cpu); i++) {
+                            asignacion_cpu_proceso* asignacion = list_get(asignaciones_cpu, i);
+                            if (asignacion->pid == p->pid) {
+                                for (int j = 0; j < list_size(lista_cpus); j++) {
+                                    cpu_conexion* cpu = list_get(lista_cpus, j);
+                                    if (cpu->id_cpu == asignacion->id_cpu) {
+                                        cpu->ocupada = false;
+                                        log_info(logger_kernel, "CPU %d liberada (terminó PID %d)", cpu->id_cpu, p->pid);
+                                        break;
+                                    }
+                                }
+
+                                list_remove(asignaciones_cpu, i);
+                                free(asignacion);
+                                break;
+                            }
+                        }
+
+                        pthread_mutex_unlock(&mutex_asignaciones);
+                        pthread_mutex_unlock(&mutex_lista_cpus);
+                    }else if (strcmp(partes[0], "INIT_PROC") == 0) {
                         char* archivo = partes[1];
                         int tamanio = atoi(partes[2]);
                         crear_nuevo_proceso(archivo, tamanio);
@@ -652,27 +738,40 @@ void* atender_dispatch(void* ptr_socket) {
 // Handler de INTERRUPT (CPU): gestiona interrupciones enviadas a la CPU
 void* atender_interrupt(void* ptr_socket) {
     int server_interrupt = *(int*)ptr_socket;
-    cliente_cpu_interrupt = esperar_cliente(server_interrupt, logger_kernel);
 
-    // Handshake: espera 5, responde 1 (CPU envía 5, Kernel responde 1)
-    enviarHandshake(5, 1, cliente_cpu_interrupt);
-    log_info(logger_kernel, "Handshake exitoso con CPU INTERRUPT (socket %d)", cliente_cpu_interrupt);
-
-    //recibirHandshake(INTERRUPCION, 1, cliente_cpu_interrupt);
-    //log_info(logger_kernel, "Conexión recibida en INTERRUPT de CPU: socket %d", cliente_cpu_interrupt);
     while (1) {
-        t_operaciones_cpu_kernel cod_op;
-        int bytes = recv(cliente_cpu_interrupt, &cod_op, sizeof(t_operaciones_cpu_kernel), MSG_WAITALL);
-        if (bytes <= 0) break;
-        if (cod_op == INTERRUPCION) {
-            int pid;
-            recv(cliente_cpu_interrupt, &pid, sizeof(int), MSG_WAITALL);
-            log_info(logger_kernel, "Interrupción enviada a CPU para PID=%d", pid);
-            int ok_pid;
-            recv(cliente_cpu_interrupt, &ok_pid, sizeof(int), MSG_WAITALL);
-            log_info(logger_kernel, "CPU confirmó interrupción para PID=%d", ok_pid);
+        int socket_interrupt = esperar_cliente(server_interrupt, logger_kernel);
+        if (socket_interrupt == -1) {
+            log_error(logger_kernel, "Fallo al aceptar conexión INTERRUPT");
+            continue;
+        }
+
+        enviarHandshake(5, 1, socket_interrupt);
+        log_info(logger_kernel, "Handshake exitoso con CPU INTERRUPT (socket %d)", socket_interrupt);
+
+        // Asociar socket_interrupt con el primer CPU que no tenga interrupt asignado
+        pthread_mutex_lock(&mutex_lista_cpus);
+
+        bool asociado = false;
+        for (int i = 0; i < list_size(lista_cpus); i++) {
+            cpu_conexion* cpu = list_get(lista_cpus, i);
+            if (cpu->socket_interrupt == -1) {
+                cpu->socket_interrupt = socket_interrupt;
+                log_info(logger_kernel, "Socket INTERRUPT %d asignado a CPU %d", socket_interrupt, cpu->id_cpu);
+                asociado = true;
+                break;
+            }
+        }
+
+        pthread_mutex_unlock(&mutex_lista_cpus);
+
+        if (!asociado) {
+            log_warning(logger_kernel, "No se pudo asociar socket INTERRUPT %d a ninguna CPU", socket_interrupt);
+            close(socket_interrupt);
+            continue;
         }
     }
+
     return NULL;
 }
 
@@ -705,7 +804,8 @@ void* atender_io(void* ptr_socket) {
     return NULL;
 }
 
-char* recibir_mensaje_de_io(int socket_cliente, t_log * unLogger){ // respeta protocolo de comunicación (op_code + size + stream) del paquete
+// Recibe el nombre del dispositivo IO desde el socket
+char* recibir_mensaje_de_io(int socket_cliente, t_log * unLogger){
     int cod_op;
     int size;
 
@@ -731,19 +831,6 @@ char* recibir_mensaje_de_io(int socket_cliente, t_log * unLogger){ // respeta pr
 
     log_info(unLogger, "Mensaje recibido: %s", buffer);
     return buffer;
-}
-
-// FUNCIONES AUXILIARES DE INSTRUCCIONES Y IO
-
-
-// Recibe la instrucción desde la CPU (placeholder)
-char* obtener_instruccion(pcb* p, int linea) {
-    char buffer[256];
-    int length;
-    recv(cliente_cpu_dispatch, &length, sizeof(int), MSG_WAITALL);
-    recv(cliente_cpu_dispatch, buffer, length, MSG_WAITALL);
-    buffer[length] = '\0';
-    return strdup(buffer);
 }
 
 // Verifica si el dispositivo IO existe
@@ -961,6 +1048,7 @@ bool existe_io(char* nombre) {
     return buscar_dispositivo_io(nombre) != NULL;
 }
 
+// FUNCIONES DE CREACIÓN Y FINALIZACIÓN DE PROCESOS
 
 // Crea un nuevo proceso y lo agrega a la cola NEW
 void crear_nuevo_proceso(char* archivo, int tamanio) {
@@ -989,6 +1077,7 @@ void crear_nuevo_proceso(char* archivo, int tamanio) {
 }
 
 
+// Envía la solicitud de creación de proceso a Memoria
 bool enviar_proceso_a_memoria(int pid, int tamanio, char* path_archivo) {
     int conexion = crear_conexion(config_kernel_global.IP_MEMORIA, config_kernel_global.PUERTO_MEMORIA, logger_kernel, "memoria");
     log_info(logger_kernel, "Enviando handshake a memoria..");
@@ -1028,6 +1117,7 @@ bool enviar_proceso_a_memoria(int pid, int tamanio, char* path_archivo) {
     return true;
 }
 
+// Notifica a Memoria la finalización de un proceso
 void notificar_finalizacion_a_memoria(int pid) {
     int conexion = crear_conexion(config_kernel_global.IP_MEMORIA, config_kernel_global.PUERTO_MEMORIA, logger_kernel, "memoria");
     if (conexion == -1) {
@@ -1054,6 +1144,7 @@ void notificar_finalizacion_a_memoria(int pid) {
 }
 
 
+// Solicita un memory dump a Memoria
 bool solicitar_memory_dump(int pid, int tamanio) {
     int conexion = crear_conexion(config_kernel_global.IP_MEMORIA, config_kernel_global.PUERTO_MEMORIA, logger_kernel, "memoria");
     if (conexion == -1) {
@@ -1085,6 +1176,7 @@ bool solicitar_memory_dump(int pid, int tamanio) {
 }
 
 
+// Solicita a Memoria la desuspensión de un proceso
 void desuspender_proceso_en_memoria(int pid, int tamanio) {
     int conexion = crear_conexion(config_kernel_global.IP_MEMORIA, config_kernel_global.PUERTO_MEMORIA, logger_kernel, "memoria");
     if (conexion == -1) {
@@ -1111,6 +1203,7 @@ void desuspender_proceso_en_memoria(int pid, int tamanio) {
     close(conexion);
 }
 
+// Solicita a Memoria la suspensión de un proceso
 void suspender_proceso_en_memoria(int pid) {
     int conexion = crear_conexion(config_kernel_global.IP_MEMORIA, config_kernel_global.PUERTO_MEMORIA, logger_kernel, "memoria");
     if (conexion == -1) {
@@ -1137,34 +1230,179 @@ void suspender_proceso_en_memoria(int pid) {
     close(conexion);
 }
 
-
-
-
-
-// DESALOJO SRT
-
+// DESALOJO SRT Y ASIGNACIÓN DE CPU
 
 // Verifica si debe desalojar el proceso en ejecución por SRT
 void verificar_desalojo_srt(pcb* recien_llegado) {
     if (strcmp(config_kernel_global.ALGORITMO_CORTO_PLAZO, "SRT") != 0)
         return;
+
     pthread_mutex_lock(&mutex_cola_exec);
     if (list_is_empty(cola_exec)) {
         pthread_mutex_unlock(&mutex_cola_exec);
         return;
     }
+
     pcb* ejecutando = list_get(cola_exec, 0);
     double rafaga_actual = estimar_rafaga(ejecutando);
     double rafaga_nueva = estimar_rafaga(recien_llegado);
     pthread_mutex_unlock(&mutex_cola_exec);
+
     if (rafaga_nueva < rafaga_actual) {
         log_info(logger_kernel, "## (%d) Desalojará a PID=%d por menor ráfaga estimada (%.2f < %.2f)",
-                 recien_llegado->pid, ejecutando->pid, rafaga_nueva, rafaga_actual);
+                recien_llegado->pid, ejecutando->pid, rafaga_nueva, rafaga_actual);
+
+        // Buscar id_cpu asociado al pid ejecutando
+        int id_cpu = -1;
+        pthread_mutex_lock(&mutex_asignaciones);
+        for (int i = 0; i < list_size(asignaciones_cpu); i++) {
+            asignacion_cpu_proceso* asignacion = list_get(asignaciones_cpu, i);
+            if (asignacion->pid == ejecutando->pid) {
+                id_cpu = asignacion->id_cpu;
+                break;
+            }
+        }
+        pthread_mutex_unlock(&mutex_asignaciones);
+
+        if (id_cpu == -1) {
+            log_error(logger_kernel, "No se encontró una CPU asignada al PID=%d", ejecutando->pid);
+            return;
+        }
+
+        // Buscar socket_interrupt de esa CPU
+        int socket_interrupt = -1;
+        pthread_mutex_lock(&mutex_lista_cpus);
+        for (int i = 0; i < list_size(lista_cpus); i++) {
+            cpu_conexion* cpu = list_get(lista_cpus, i);
+            if (cpu->id_cpu == id_cpu) {
+                socket_interrupt = cpu->socket_interrupt;
+                break;
+            }
+        }
+        pthread_mutex_unlock(&mutex_lista_cpus);
+
+        if (socket_interrupt == -1) {
+            log_error(logger_kernel, "No se encontró el socket_interrupt de la CPU %d", id_cpu);
+            return;
+        }
+
         int op = INTERRUPCION;
-        send(cliente_cpu_interrupt, &op, sizeof(int), 0);
-        send(cliente_cpu_interrupt, &ejecutando->pid, sizeof(int), 0);
+        send(socket_interrupt, &op, sizeof(int), 0);
+        send(socket_interrupt, &ejecutando->pid, sizeof(int), 0);
     }
 }
+
+// Registra una nueva CPU en la lista de CPUs
+void registrar_cpu_dispatch(int socket_dispatch) {
+    cpu_conexion* cpu = malloc(sizeof(cpu_conexion));
+    cpu->id_cpu = list_size(lista_cpus); 
+    cpu->socket_dispatch = socket_dispatch;
+    cpu->socket_interrupt = -1; //placeholder por ahora
+
+    pthread_mutex_lock(&mutex_lista_cpus);
+    list_add(lista_cpus, cpu);
+    pthread_mutex_unlock(&mutex_lista_cpus);
+}
+
+// Obtiene un socket de dispatch de una CPU libre
+int obtener_socket_dispatch_para_enviar() {
+    pthread_mutex_lock(&mutex_lista_cpus);
+
+    int socket = -1;
+
+    for (int i = 0; i < list_size(lista_cpus); i++) {
+        cpu_conexion* cpu = list_get(lista_cpus, i);
+        if (!cpu->ocupada) {
+            cpu->ocupada = true;  // marco a la cpu como ocupada
+            socket = cpu->socket_dispatch;
+            break;
+        }
+    }
+
+    pthread_mutex_unlock(&mutex_lista_cpus);
+    return socket;
+}
+
+// Envía una interrupción a una CPU específica
+void enviar_interrupcion_a_cpu(int id_cpu, int pid) {
+    pthread_mutex_lock(&mutex_lista_cpus);
+
+    cpu_conexion* cpu = NULL;
+    for (int i = 0; i < list_size(lista_cpus); i++) {
+        cpu_conexion* temp = list_get(lista_cpus, i);
+        if (temp->id_cpu == id_cpu) {
+            cpu = temp;
+            break;
+        }
+    }
+
+    if (!cpu || cpu->socket_interrupt == -1) {
+        log_error(logger_kernel, "No se encontró CPU %d con canal INTERRUPT disponible", id_cpu);
+        pthread_mutex_unlock(&mutex_lista_cpus);
+        return;
+    }
+
+    t_paquete* paquete = crear_paquete();
+    paquete->codigo_operacion = INTERRUPCION;
+    agregar_a_paquete(paquete, &pid, sizeof(int));
+
+    enviar_paquete(paquete, cpu->socket_interrupt, logger_kernel);
+    eliminar_paquete(paquete);
+
+    log_info(logger_kernel, "Interrupción enviada a CPU %d para PID %d", id_cpu, pid);
+
+    pthread_mutex_unlock(&mutex_lista_cpus);
+}
+
+// Envía una interrupción a la CPU que ejecuta un PID específico
+void enviar_interrupcion_a_pid(int pid) {
+    int id_cpu = -1;
+
+    // Buscar el id_cpu que está ejecutando ese PID
+    pthread_mutex_lock(&mutex_asignaciones);
+    for (int i = 0; i < list_size(asignaciones_cpu); i++) {
+        asignacion_cpu_proceso* asignacion = list_get(asignaciones_cpu, i);
+        if (asignacion->pid == pid) {
+            id_cpu = asignacion->id_cpu;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&mutex_asignaciones);
+
+    if (id_cpu == -1) {
+        log_error(logger_kernel, "No se encontró ninguna CPU ejecutando el PID %d", pid);
+        return;
+    }
+
+    // Buscar el socket de INTERRUPT de esa CPU
+    pthread_mutex_lock(&mutex_lista_cpus);
+    cpu_conexion* cpu = NULL;
+    for (int i = 0; i < list_size(lista_cpus); i++) {
+        cpu_conexion* temp = list_get(lista_cpus, i);
+        if (temp->id_cpu == id_cpu) {
+            cpu = temp;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&mutex_lista_cpus);
+
+    if (!cpu || cpu->socket_interrupt == -1) {
+        log_error(logger_kernel, "CPU %d no tiene canal INTERRUPT disponible", id_cpu);
+        return;
+    }
+
+    // Enviar la interrupción
+    t_paquete* paquete = crear_paquete();
+    paquete->codigo_operacion = INTERRUPCION;
+    agregar_a_paquete(paquete, &pid, sizeof(int));
+
+    enviar_paquete(paquete, cpu->socket_interrupt, logger_kernel);
+    eliminar_paquete(paquete);
+
+    log_info(logger_kernel, "Interrupción enviada a CPU %d (PID=%d)", id_cpu, pid);
+}
+
+
 
 
 

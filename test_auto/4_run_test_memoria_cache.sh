@@ -61,10 +61,10 @@ generate_configs
 # --- Parte 1: CLOCK ---
 echo -e "\n[PASO 1/2] Ejecutando con algoritmo de caché CLOCK."
 sed -i 's/REEMPLAZO_CACHE=.*/REEMPLAZO_CACHE=CLOCK/' ../cpu/cpu1.config
-${MEMORIA_BIN} ${MEMORIA_CONFIG_FILE} & sleep 1
-${KERNEL_BIN} "MEMORIA_BASE" 256 & sleep 1
-${CPU_BIN} 1 ../cpu/cpu1.config &
-${IO_BIN} "DISCO" ${IO_CONFIG_FILE} &
+(cd ${MEMORIA_PATH} && ${MEMORIA_BIN} &) && sleep 1
+(cd ${KERNEL_PATH} && ${KERNEL_BIN} "MEMORIA_BASE" "256" &) && sleep 1
+(cd ${CPU_PATH} && ${CPU_BIN} 1 &) && sleep 1
+(cd ${IO_PATH} && ${IO_BIN} "DISCO" &) && sleep 1
 echo -e "\n[ACCIÓN] Sistema iniciado. Esperar a que el proceso finalice."
 read -p "Presiona Enter para continuar con CLOCK-M..."
 ./kill_all.sh && sleep 2
@@ -72,9 +72,9 @@ read -p "Presiona Enter para continuar con CLOCK-M..."
 # --- Parte 2: CLOCK-M ---
 echo -e "\n[PASO 2/2] Ejecutando con algoritmo de caché CLOCK-M."
 sed -i 's/REEMPLAZO_CACHE=.*/REEMPLAZO_CACHE=CLOCK-M/' ../cpu/cpu1.config
-${MEMORIA_BIN} ${MEMORIA_CONFIG_FILE} & sleep 1
-${KERNEL_BIN} "MEMORIA_BASE" 256 & sleep 1
-${CPU_BIN} 1 ../cpu/cpu1.config &
-${IO_BIN} "DISCO" ${IO_CONFIG_FILE} &
+(cd ${MEMORIA_PATH} && ${MEMORIA_BIN} &) && sleep 1
+(cd ${KERNEL_PATH} && ${KERNEL_BIN} "MEMORIA_BASE" "256" &) && sleep 1
+(cd ${CPU_PATH} && ${CPU_BIN} 1 &) && sleep 1
+(cd ${IO_PATH} && ${IO_BIN} "DISCO" &) && sleep 1
 echo -e "\n[ACCIÓN] Sistema iniciado. Esperar a que el proceso finalice."
 read -p "Presiona Enter para finalizar la prueba..."

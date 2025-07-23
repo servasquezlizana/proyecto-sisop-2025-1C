@@ -403,7 +403,7 @@ void enviar_instruccion(int cliente_CPU, t_paquete_CPU* paquete, t_log* logger_m
 
     log_info(logger_memoria, "## Obtener instrucción - (PID) - (%d) - Instrucción: %s", pid, instruccion);
 
-    // Incrementar métrica
+    // Incrementar metrica
     pthread_mutex_lock(&metricas_mtx);
     t_metricas_proceso* metricas = (t_metricas_proceso*)dictionary_get(metricas_por_pid, pid_char);
     if (metricas) {
@@ -591,7 +591,7 @@ void suspender_proceso(int pid) {
     // Convertimos el PID a string para usarlo como clave del diccionario
     char* clave_pid = string_itoa(pid);  // 📌 porque los diccionarios de commons usan claves string
 
-    // 1Obtenemos la lista de marcos asignados al proceso
+    // obtenemos la lista de marcos asignados al proceso
     t_list* lista_marcos = dictionary_get(marcos_por_pid, clave_pid);  // 📦 buscamos marcos del proceso
     if (lista_marcos == NULL) {
         log_warning(logger_memoria, "PID %d no tiene marcos asignados", pid);  // ⚠ por si ya fue eliminado
@@ -626,7 +626,7 @@ void suspender_proceso(int pid) {
     dictionary_remove(marcos_por_pid, clave_pid);           // elimina el PID del diccionario de marcos
     log_info(logger_memoria, "PID %d suspendido correctamente: marcos liberados y swap actualizado", pid);
 
-    // Incrementar métrica: bajadas a swap
+    // Incrementar metrica: bajadas a swap
     pthread_mutex_lock(&metricas_mtx);
     t_metricas_proceso* metricas = dictionary_get(metricas_por_pid, clave_pid);
     if (metricas) {
@@ -758,7 +758,7 @@ void finalizar_proceso(int pid) {
     if (instrucciones) list_destroy_and_destroy_elements(instrucciones, free);
     log_info(logger_memoria, "PID %d finalizado y memoria liberada", pid);
 
-    // 🆕 Limpiar la región del swap para este PID
+    //Limpiar la región del swap para este PID
 FILE* archivo_swap = fopen("swapfile.bin", "rb+");
 if (archivo_swap) {
     for (int pagina = 0; pagina < 1000 / config_data_memoria.TAM_PAGINA; pagina++) {
@@ -810,11 +810,11 @@ void recibir_lectura_memoria(int socket, t_paquete_CPU* paquete) {
     int desplazamiento = 0;
     //paquete->buffer->stream = malloc(paquete->buffer->size);
 
-    // 1. PID (int)
+    //PID (int)
     memcpy(&pid, paquete->buffer->stream + desplazamiento, sizeof(int));
     desplazamiento += sizeof(int);
 
-    // 2. Dirección física (string con longitud)
+    //Dirección física (string con longitud)
     int dir_len = 0;
     memcpy(&dir_len, paquete->buffer->stream + desplazamiento, sizeof(int));
     desplazamiento += sizeof(int);
@@ -824,7 +824,7 @@ void recibir_lectura_memoria(int socket, t_paquete_CPU* paquete) {
     direccion_fisica_str[dir_len] = '\0';
     desplazamiento += dir_len;
 
-    // 3. Tamaño (string con longitud)
+    //Tamaño (string con longitud)
     int tam_len = 0;
     memcpy(&tam_len, paquete->buffer->stream + desplazamiento, sizeof(int));
     desplazamiento += sizeof(int);
@@ -860,7 +860,7 @@ void recibir_lectura_memoria(int socket, t_paquete_CPU* paquete) {
     // Enviar a CPU
     enviar_paquete_instruccion(socket, contenido, R_MEM, logger_memoria, config_data_memoria.RETARDO_MEMORIA);
 
-    // Métricas
+    // Metricas
     pthread_mutex_lock(&metricas_mtx);
     t_metricas_proceso* m = dictionary_get(metricas_por_pid, string_itoa(pid));
     m->lecturas_memoria++;
@@ -876,11 +876,11 @@ void recibir_escritura_memoria(int socket, t_paquete_CPU* paquete) {
 
     int desplazamiento = 0;
 
-    // 1. PID
+    //PID
     memcpy(&pid, paquete->buffer->stream + desplazamiento, sizeof(int));
     desplazamiento += sizeof(int);
 
-    // 2. Dirección física
+    //Dirección física
     int df_len;
     memcpy(&df_len, paquete->buffer->stream + desplazamiento, sizeof(int));
     desplazamiento += sizeof(int);
@@ -890,7 +890,7 @@ void recibir_escritura_memoria(int socket, t_paquete_CPU* paquete) {
     direccion_fisica_str[df_len] = '\0';
     desplazamiento += df_len;
 
-    // 3. Contenido (como string)
+    // Contenido (como string)
     int tamanio_len;
     memcpy(&tamanio_len, paquete->buffer->stream + desplazamiento, sizeof(int));
     desplazamiento += sizeof(int);
@@ -991,7 +991,7 @@ void recibir_pagina_completa(int socket, t_paquete_CPU* paquete) {
 
     enviar_paquete_instruccion(socket, contenido, PAG_COMPLETA, logger_memoria, config_data_memoria.RETARDO_MEMORIA);
 
-    // Métrica
+    // Metrica
     pthread_mutex_lock(&metricas_mtx);
     char* clave = string_itoa(pid);
     t_metricas_proceso* m = dictionary_get(metricas_por_pid, clave);
