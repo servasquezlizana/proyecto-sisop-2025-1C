@@ -7,53 +7,9 @@
 // Configuración global del kernel
 config_kernel config_kernel_global;
 
-// Listas de planificación y recursos compartidos
-t_list* cola_new;
-t_list* cola_ready;
-t_list* cola_exec;
-t_list* cola_blocked;
-t_list* cola_suspended_ready;
-t_list* cola_suspended_blocked;
-t_list* cola_exit;
-t_list* dispositivos_io;
-t_list* lista_cpus;
-t_list* asignaciones_cpu;
-
-// Mutex para sincronización de recursos compartidos
-pthread_mutex_t mutex_cola_new;
-pthread_mutex_t mutex_cola_ready;
-pthread_mutex_t mutex_cola_exec;
-pthread_mutex_t mutex_cola_blocked;
-pthread_mutex_t mutex_cola_suspended_ready;
-pthread_mutex_t mutex_cola_suspended_blocked;
-pthread_mutex_t mutex_cola_exit;
-pthread_mutex_t mutex_lista_dispositivos_io;
-pthread_mutex_t mutex_lista_cpus;
-pthread_mutex_t mutex_asignaciones = PTHREAD_MUTEX_INITIALIZER;
-pthread_mutex_t mutex_pid;
-
-// Semáforos para sincronización de planificación
-sem_t sem_procesos_en_new_o_suspended_ready;
-sem_t sem_procesos_en_ready;
-sem_t sem_procesos_en_blocked;
-
 // Contador global de PID
-int contador_pid = 1;
+int contador_pid = 0;
 
-// Cliente global para IO
-int cliente_io_global;
-
-// Logger global del kernel
-t_log* logger_kernel;
-
-// ESTRUCTURAS AUXILIARES
-
-// Estructura para pasar argumentos a hilos de IO
-typedef struct {
-    int socket_io;
-    int pid;
-    t_dispositivo_io* dispositivo;
-} t_args_io;
 
 // FUNCIONES DE CONFIGURACIÓN Y HANDSHAKE
 
