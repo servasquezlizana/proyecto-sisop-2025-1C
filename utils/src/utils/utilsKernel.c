@@ -1,16 +1,61 @@
-
 #include "utilsKernel.h"
 #define SOLICITAR_MEMORIA 1
 
 
 // VARIABLES GLOBALES
 
-config_kernel config_kernel_global; // Configuración global del kernel
+// Configuración global del kernel
+config_kernel config_kernel_global;
 
+// Listas de planificación y recursos compartidos
+t_list* cola_new;
+t_list* cola_ready;
+t_list* cola_exec;
+t_list* cola_blocked;
+t_list* cola_suspended_ready;
+t_list* cola_suspended_blocked;
+t_list* cola_exit;
+t_list* dispositivos_io;
+t_list* lista_cpus;
+t_list* asignaciones_cpu;
 
+// Mutex para sincronización de recursos compartidos
+pthread_mutex_t mutex_cola_new;
+pthread_mutex_t mutex_cola_ready;
+pthread_mutex_t mutex_cola_exec;
+pthread_mutex_t mutex_cola_blocked;
+pthread_mutex_t mutex_cola_suspended_ready;
+pthread_mutex_t mutex_cola_suspended_blocked;
+pthread_mutex_t mutex_cola_exit;
+pthread_mutex_t mutex_lista_dispositivos_io;
+pthread_mutex_t mutex_lista_cpus;
+pthread_mutex_t mutex_asignaciones = PTHREAD_MUTEX_INITIALIZER;
+pthread_mutex_t mutex_pid;
+
+// Semáforos para sincronización de planificación
+sem_t sem_procesos_en_new_o_suspended_ready;
+sem_t sem_procesos_en_ready;
+sem_t sem_procesos_en_blocked;
+
+// Contador global de PID
+int contador_pid = 1;
+
+// Cliente global para IO
+int cliente_io_global;
+
+// Logger global del kernel
+t_log* logger_kernel;
+
+// ESTRUCTURAS AUXILIARES
+
+// Estructura para pasar argumentos a hilos de IO
+typedef struct {
+    int socket_io;
+    int pid;
+    t_dispositivo_io* dispositivo;
+} t_args_io;
 
 // FUNCIONES DE CONFIGURACIÓN Y HANDSHAKE
-
 
 // Carga la configuración del kernel desde el archivo kernel.config
 config_kernel cargar_config_kernel() {
@@ -53,9 +98,81 @@ void handshake_recibidos(int codigo_esperado, int socket) {
     log_info(logger_kernel, "Handshake exitoso con código %d en socket %d", codigo_recibido, socket);
 }
 
+// FUNCIONES DE INICIALIZACIÓN Y DESTRUCCIÓN DE COLAS Y LISTAS
+
+// Inicializa todas las colas de planificación
+void inicializar_colas_planificacion() {
+    cola_new = list_create();
+    cola_ready = list_create();
+    cola_exec = list_create();
+    cola_blocked = list_create();
+    cola_suspended_ready = list_create();
+    cola_suspended_blocked = list_create();
+    cola_exit = list_create();
+}
+
+// Inicializa la lista de dispositivos io
+void inicializar_lista_dispositivos_io(){
+    dispositivos_io = list_create();
+}
+
+// Inicializa el mutex para la lista de dispositivos io
+void inicializar_lista_mutex_dispositivos_io(){
+    pthread_mutex_init(&mutex_lista_dispositivos_io, NULL);
+}
+
+// Inicializa la lista de cpus
+void inicializar_lista_cpus(){
+    lista_cpus = list_create();
+}
+
+// Inicializa el mutex para la lista de cpus
+void inicializar_lista_mutex_cpus(){
+    pthread_mutex_init(&mutex_lista_cpus, NULL);
+}
+
+// Inicializa la lista de asignaciones de CPU a procesos
+void inicializar_lista_asignacion_cpus(){
+    asignaciones_cpu = list_create();
+}
+
+// Inicializa los mutex de las colas principales
+void inicializar_colas_mutex_planificacion(){
+    pthread_mutex_init(&mutex_cola_new, NULL);
+    pthread_mutex_init(&mutex_cola_ready, NULL);
+    pthread_mutex_init(&mutex_cola_suspended_ready, NULL);
+}
+
+// Libera la memoria de todas las colas y sus elementos
+void destruir_colas_planificacion() {
+    list_destroy_and_destroy_elements(cola_new, free);
+    list_destroy_and_destroy_elements(cola_ready, free);
+    list_destroy_and_destroy_elements(cola_exec, free);
+    list_destroy_and_destroy_elements(cola_blocked, free);
+    list_destroy_and_destroy_elements(cola_suspended_ready, free);
+    list_destroy_and_destroy_elements(cola_suspended_blocked, free);
+    list_destroy_and_destroy_elements(cola_exit, free);
+}
+
+// Libera los mutex de las colas principales
+void destruir_colas_mutex_planificacion(){
+    pthread_mutex_destroy(&mutex_cola_new);
+    pthread_mutex_destroy(&mutex_cola_ready);
+    pthread_mutex_destroy(&mutex_cola_suspended_ready);
+} 
+
+// Libera la lista y el mutex de dispositivos IO
+void destruir_lista_y_mutex_dispositivos_io(){
+    pthread_mutex_destroy(&mutex_lista_dispositivos_io);
+    list_destroy_and_destroy_elements(dispositivos_io, free);
+}
+
+// Libera los semáforos utilizados
+void destruir_semaforos(){
+    sem_destroy(&sem_procesos_en_new_o_suspended_ready);
+}
 
 // FUNCIONES DE PCB Y ESTADOS
-
 
 // Crea un nuevo PCB con el PID indicado e inicializa sus métricas
 pcb* crear_pcb(unsigned int pid) {
@@ -108,85 +225,7 @@ void imprimir_metricas(pcb* pcb) {
     }
 }
 
-
 // FUNCIONES DE COLAS Y SINCRONIZACIÓN
-
-
-// Inicializa todas las colas de planificación
-void inicializar_colas_planificacion() {
-    cola_new = list_create();
-    cola_ready = list_create();
-    cola_exec = list_create();
-    cola_blocked = list_create();
-    cola_suspended_ready = list_create();
-    cola_suspended_blocked = list_create();
-    cola_exit = list_create();
-}
-
-// Inicializa la lista de dispositivos io
-void inicializar_lista_dispositivos_io(){
-    dispositivos_io = list_create();
-}
-
-// Inicializa el mutex para la lista de dispositivos io
-void inicializar_lista_mutex_dispositivos_io(){
-    pthread_mutex_init(&mutex_lista_dispositivos_io, NULL);
-}
-
-// Inicializa la lista de cpus
-void inicializar_lista_cpus(){
-    lista_cpus = list_create();
-}
-
-
-// Inicializa el mutex para la lista de cpus
-void inicializar_lista_mutex_cpus(){
-    pthread_mutex_init(&mutex_lista_cpus, NULL);
-}
-
-
-void inicializar_lista_asignacion_cpus(){
-    asignaciones_cpu = list_create();
-}
-
-
-t_list* asignaciones_cpu;
-pthread_mutex_t mutex_asignaciones = PTHREAD_MUTEX_INITIALIZER;
-
-// Inicializa los mutex de las colas principales
-void inicializar_colas_mutex_planificacion(){
-    pthread_mutex_init(&mutex_cola_new, NULL);
-    pthread_mutex_init(&mutex_cola_ready, NULL);
-    pthread_mutex_init(&mutex_cola_suspended_ready, NULL);
-}
-
-// Libera la memoria de todas las colas y sus elementos
-void destruir_colas_planificacion() {
-    list_destroy_and_destroy_elements(cola_new, free);
-    list_destroy_and_destroy_elements(cola_ready, free);
-    list_destroy_and_destroy_elements(cola_exec, free);
-    list_destroy_and_destroy_elements(cola_blocked, free);
-    list_destroy_and_destroy_elements(cola_suspended_ready, free);
-    list_destroy_and_destroy_elements(cola_suspended_blocked, free);
-    list_destroy_and_destroy_elements(cola_exit, free);
-}
-
-// Libera los mutex de las colas principales
-void destruir_colas_mutex_planificacion(){
-    pthread_mutex_destroy(&mutex_cola_new);
-    pthread_mutex_destroy(&mutex_cola_ready);
-    pthread_mutex_destroy(&mutex_cola_suspended_ready);
-} 
-
-void destruir_lista_y_mutex_dispositivos_io(){
-    pthread_mutex_destroy(&mutex_lista_dispositivos_io);
-    list_destroy_and_destroy_elements(dispositivos_io, free);
-}
-
-// Libera los semáforos utilizados
-void destruir_semaforos(){
-    sem_destroy(&sem_procesos_en_new_o_suspended_ready);
-}
 
 // Mueve un proceso de una lista a otra y cambia su estado
 void mover_proceso(t_list* origen, t_list* destino, pcb* proceso, estado_proceso nuevo_estado) {
@@ -198,57 +237,73 @@ void mover_proceso(t_list* origen, t_list* destino, pcb* proceso, estado_proceso
     cambiar_estado(proceso, nuevo_estado);
 }
 
+// Busca y remueve un proceso de la cola EXEC por PID
+pcb* buscar_y_remover_de_exec(int pid) {
+    for (int i = 0; i < list_size(cola_exec); i++) {
+        pcb* p = list_get(cola_exec, i);
+        if (p->pid == pid) {
+            return list_remove(cola_exec, i);
+        }
+    }
+    return NULL;
+}
+
+// Busca y remueve un proceso de una lista por PID
+pcb* buscar_y_remover_de_lista_por_pid(t_list* lista, int pid) {
+    for (int i = 0; i < list_size(lista); i++) {
+        pcb* proceso = list_get(lista, i);
+        if (proceso->pid == pid) {
+            list_remove(lista, i);
+            return proceso;
+        }
+    }
+    return NULL;
+}
 
 // FUNCIONES DE MEMORIA Y PCB
 
-
 // Consulta a memoria si hay espacio disponible para el proceso
 bool memoria_disponible(int pid, int tamanio) {
-   int conexion = crear_conexion(config_kernel_global.IP_MEMORIA, config_kernel_global.PUERTO_MEMORIA, logger_kernel, "memoria");
-   enviarHandshake(3, 1, conexion);
-   if (conexion < 0){
-       log_error(logger_kernel, "No se pudo conectar con memoria para consultar espacio disponible..");
-       return false;
-   }
-   int codigo = CONSULTAR_DISPONIBILIDAD_MEMORIA;
-   log_info(logger_kernel, "Consultando si hay memoria disponible..");
-  
-   //tengo que enviarle un paquete con pid y tamanio del proceso
+    int conexion = crear_conexion(config_kernel_global.IP_MEMORIA, config_kernel_global.PUERTO_MEMORIA, logger_kernel, "memoria");
+    enviarHandshake(3, 1, conexion);
+    if (conexion < 0){
+        log_error(logger_kernel, "No se pudo conectar con memoria para consultar espacio disponible..");
+        return false;
+    }
+    int codigo = CONSULTAR_DISPONIBILIDAD_MEMORIA;
+    log_info(logger_kernel, "Consultando si hay memoria disponible..");
+    
+   // Enviar paquete con pid y tamaño del proceso
+    t_paquete* paquete = crear_paquete();
+    paquete->codigo_operacion = codigo;
+    agregar_a_paquete(paquete, &pid, sizeof(int));
+    agregar_a_paquete(paquete, &tamanio, sizeof(int));
 
-   t_paquete* paquete = crear_paquete();
-   paquete->codigo_operacion = codigo;
-   agregar_a_paquete(paquete, &pid, sizeof(int));
-   agregar_a_paquete(paquete, &tamanio, sizeof(int));
-
-   enviar_paquete(paquete, conexion, logger_kernel);
-   eliminar_paquete(paquete);
-  
-   int respuesta;
-   if (recv(conexion, &respuesta, sizeof(int), 0) <= 0) {
-       log_error(logger_kernel, "Error al recibir la respuesta de Memoria.");
-       close(conexion);
-       return false;
-   }
-   close(conexion);
-   if (respuesta != 1) {
-       log_error(logger_kernel, "No hay memoria disponible para el proceso PID=%d", pid);
-       return false;
-   }
-   log_info(logger_kernel, "Hay memoria disponible para el proceso PID=%d", pid);
-   return true;
+    enviar_paquete(paquete, conexion, logger_kernel);
+    eliminar_paquete(paquete);
+    
+    int respuesta;
+    if (recv(conexion, &respuesta, sizeof(int), 0) <= 0) {
+        log_error(logger_kernel, "Error al recibir la respuesta de Memoria.");
+        close(conexion);
+        return false;
+    }
+    close(conexion);
+    if (respuesta != 1) {
+        log_error(logger_kernel, "No hay memoria disponible para el proceso PID=%d", pid);
+        return false;
+    }
+    log_info(logger_kernel, "Hay memoria disponible para el proceso PID=%d", pid);
+    return true;
 }
-
 
 // Serializa un PCB para enviarlo por socket
 void* serializar_pcb(pcb* proceso, int* bytes) {
-    //*bytes = sizeof(int) * 2 + sizeof(time_t) + sizeof(int);
     *bytes = sizeof(int) * 2;
     void* buffer = malloc(*bytes);
     int offset = 0;
     memcpy(buffer + offset, &(proceso->pid), sizeof(int)); offset += sizeof(int);
     memcpy(buffer + offset, &(proceso->pc), sizeof(int)); offset += sizeof(int);
-    //memcpy(buffer + offset, &(proceso->tiempo_inicio_estado), sizeof(time_t)); offset += sizeof(time_t);
-    //memcpy(buffer + offset, &(proceso->memoria_requerida), sizeof(int)); offset += sizeof(int);
     return buffer;
 }
 
@@ -301,9 +356,7 @@ void enviar_a_cpu(pcb* proceso) {
     free(buffer);
 }
 
-
-
-//FUNCION DE TEST DE PCB
+// Inspecciona el contenido serializado de un PCB (debug)
 void inspeccionar_pcb_serializado(void* buffer, int size) {
     int offset = 0;
 
@@ -320,33 +373,7 @@ void inspeccionar_pcb_serializado(void* buffer, int size) {
     printf("Tamaño total del buffer: %d, leído: %d\n", size, offset);
 }
 
-
-// Busca y remueve un proceso de la cola EXEC por PID
-pcb* buscar_y_remover_de_exec(int pid) {
-    for (int i = 0; i < list_size(cola_exec); i++) {
-        pcb* p = list_get(cola_exec, i);
-        if (p->pid == pid) {
-            return list_remove(cola_exec, i);
-        }
-    }
-    return NULL;
-}
-
-// Busca y remueve un proceso de una lista por PID
-pcb* buscar_y_remover_de_lista_por_pid(t_list* lista, int pid) {
-    for (int i = 0; i < list_size(lista); i++) {
-        pcb* proceso = list_get(lista, i);
-        if (proceso->pid == pid) {
-            list_remove(lista, i);
-            return proceso;
-        }
-    }
-    return NULL;
-}
-
-
 // PLANIFICADORES
-
 
 // Planificador de largo plazo: mueve procesos de NEW/SUSPENDED_READY a READY según el algoritmo configurado
 void* planificador_largo_plazo(void* arg) {
@@ -379,7 +406,6 @@ void* planificador_largo_plazo(void* arg) {
         pthread_mutex_unlock(&mutex_cola_suspended_ready);
 
         // Algoritmo FIFO
-        
         if (strcmp(config.ALGORITMO_INGRESO_A_READY, "FIFO") == 0) {
             pthread_mutex_lock(&mutex_cola_new);
             if (!list_is_empty(cola_new)) {
@@ -466,7 +492,7 @@ void* planificador_corto_plazo(void* arg) {
             p = list_remove(cola_ready, 0);
 
         } else if (strcmp(config_kernel_global.ALGORITMO_CORTO_PLAZO, "SJF") == 0 ||
-                   strcmp(config_kernel_global.ALGORITMO_CORTO_PLAZO, "SRT") == 0) {
+                    strcmp(config_kernel_global.ALGORITMO_CORTO_PLAZO, "SRT") == 0) {
             int idx = obtener_indice_sjf();
             p = list_remove(cola_ready, idx);
         }
@@ -551,9 +577,7 @@ void* planificador_mediano_plazo(void* arg) {
     return NULL;
 }
 
-
 // HANDLERS DE SERVICIOS (DISPATCH, INTERRUPT, IO)
-
 
 // Handler de DISPATCH (CPU): recibe syscalls y operaciones de la CPU
 void* atender_dispatch(void* ptr_socket) {
@@ -654,6 +678,7 @@ void* atender_dispatch(void* ptr_socket) {
                             // avisar a memoria que se paso a EXIT?
                             // también liberar estructuras de la cola de procesos esperando por ese io
                             
+
                         } else {
                             bloquear_por_io(p, dispositivo_io, tiempo);
                         }
@@ -774,7 +799,6 @@ void* atender_interrupt(void* ptr_socket) {
     return NULL;
 }
 
-
 // Handler de IO: gestiona solicitudes de IO (POR AHORA ES UN DISPOSITIVO SOLO --> CAMBIAR ESO)
 void* atender_io(void* ptr_socket) {
     int server_io = *(int*)ptr_socket;
@@ -804,7 +828,8 @@ void* atender_io(void* ptr_socket) {
     return NULL;
 }
 
-char* recibir_mensaje_de_io(int socket_cliente, t_log * unLogger){ // respeta protocolo de comunicación (op_code + size + stream) del paquete
+// Recibe el nombre del dispositivo IO desde el socket
+char* recibir_mensaje_de_io(int socket_cliente, t_log * unLogger){
     int cod_op;
     int size;
 
@@ -832,19 +857,6 @@ char* recibir_mensaje_de_io(int socket_cliente, t_log * unLogger){ // respeta pr
     return buffer;
 }
 
-// FUNCIONES AUXILIARES DE INSTRUCCIONES Y IO
-
-/*
-// Recibe la instrucción desde la CPU (placeholder) NO SE USA!
-char* obtener_instruccion(pcb* p, int linea) {
-    char buffer[256];
-    int length;
-    recv(cliente_cpu_dispatch, &length, sizeof(int), MSG_WAITALL);
-    recv(cliente_cpu_dispatch, buffer, length, MSG_WAITALL);
-    buffer[length] = '\0';
-    return strdup(buffer);
-}
-*/
 // Verifica si el dispositivo IO existe
 t_dispositivo_io* buscar_dispositivo_io(char* nombre) {
     pthread_mutex_lock(&mutex_lista_dispositivos_io);
@@ -1039,6 +1051,7 @@ bool existe_io(char* nombre) {
     return buscar_dispositivo_io(nombre) != NULL;
 }
 
+// FUNCIONES DE CREACIÓN Y FINALIZACIÓN DE PROCESOS
 
 // Crea un nuevo proceso y lo agrega a la cola NEW
 void crear_nuevo_proceso(char* archivo, int tamanio) {
@@ -1067,6 +1080,7 @@ void crear_nuevo_proceso(char* archivo, int tamanio) {
 }
 
 
+// Envía la solicitud de creación de proceso a Memoria
 bool enviar_proceso_a_memoria(int pid, int tamanio, char* path_archivo) {
     int conexion = crear_conexion(config_kernel_global.IP_MEMORIA, config_kernel_global.PUERTO_MEMORIA, logger_kernel, "memoria");
     log_info(logger_kernel, "Enviando handshake a memoria..");
@@ -1106,6 +1120,7 @@ bool enviar_proceso_a_memoria(int pid, int tamanio, char* path_archivo) {
     return true;
 }
 
+// Notifica a Memoria la finalización de un proceso
 void notificar_finalizacion_a_memoria(int pid) {
     int conexion = crear_conexion(config_kernel_global.IP_MEMORIA, config_kernel_global.PUERTO_MEMORIA, logger_kernel, "memoria");
     if (conexion == -1) {
@@ -1132,6 +1147,7 @@ void notificar_finalizacion_a_memoria(int pid) {
 }
 
 
+// Solicita un memory dump a Memoria
 bool solicitar_memory_dump(int pid, int tamanio) {
     int conexion = crear_conexion(config_kernel_global.IP_MEMORIA, config_kernel_global.PUERTO_MEMORIA, logger_kernel, "memoria");
     if (conexion == -1) {
@@ -1163,6 +1179,7 @@ bool solicitar_memory_dump(int pid, int tamanio) {
 }
 
 
+// Solicita a Memoria la desuspensión de un proceso
 void desuspender_proceso_en_memoria(int pid, int tamanio) {
     int conexion = crear_conexion(config_kernel_global.IP_MEMORIA, config_kernel_global.PUERTO_MEMORIA, logger_kernel, "memoria");
     if (conexion == -1) {
@@ -1189,6 +1206,7 @@ void desuspender_proceso_en_memoria(int pid, int tamanio) {
     close(conexion);
 }
 
+// Solicita a Memoria la suspensión de un proceso
 void suspender_proceso_en_memoria(int pid) {
     int conexion = crear_conexion(config_kernel_global.IP_MEMORIA, config_kernel_global.PUERTO_MEMORIA, logger_kernel, "memoria");
     if (conexion == -1) {
@@ -1215,12 +1233,7 @@ void suspender_proceso_en_memoria(int pid) {
     close(conexion);
 }
 
-
-
-
-
-// DESALOJO SRT
-
+// DESALOJO SRT Y ASIGNACIÓN DE CPU
 
 // Verifica si debe desalojar el proceso en ejecución por SRT
 void verificar_desalojo_srt(pcb* recien_llegado) {
@@ -1240,7 +1253,7 @@ void verificar_desalojo_srt(pcb* recien_llegado) {
 
     if (rafaga_nueva < rafaga_actual) {
         log_info(logger_kernel, "## (%d) Desalojará a PID=%d por menor ráfaga estimada (%.2f < %.2f)",
-                 recien_llegado->pid, ejecutando->pid, rafaga_nueva, rafaga_actual);
+                recien_llegado->pid, ejecutando->pid, rafaga_nueva, rafaga_actual);
 
         // Buscar id_cpu asociado al pid ejecutando
         int id_cpu = -1;
@@ -1282,9 +1295,7 @@ void verificar_desalojo_srt(pcb* recien_llegado) {
     }
 }
 
-
-
-
+// Registra una nueva CPU en la lista de CPUs
 void registrar_cpu_dispatch(int socket_dispatch) {
     cpu_conexion* cpu = malloc(sizeof(cpu_conexion));
     cpu->id_cpu = list_size(lista_cpus); 
@@ -1296,6 +1307,7 @@ void registrar_cpu_dispatch(int socket_dispatch) {
     pthread_mutex_unlock(&mutex_lista_cpus);
 }
 
+// Obtiene un socket de dispatch de una CPU libre
 int obtener_socket_dispatch_para_enviar() {
     pthread_mutex_lock(&mutex_lista_cpus);
 
@@ -1314,6 +1326,7 @@ int obtener_socket_dispatch_para_enviar() {
     return socket;
 }
 
+// Envía una interrupción a una CPU específica
 void enviar_interrupcion_a_cpu(int id_cpu, int pid) {
     pthread_mutex_lock(&mutex_lista_cpus);
 
@@ -1344,6 +1357,7 @@ void enviar_interrupcion_a_cpu(int id_cpu, int pid) {
     pthread_mutex_unlock(&mutex_lista_cpus);
 }
 
+// Envía una interrupción a la CPU que ejecuta un PID específico
 void enviar_interrupcion_a_pid(int pid) {
     int id_cpu = -1;
 
