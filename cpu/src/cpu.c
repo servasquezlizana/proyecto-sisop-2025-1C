@@ -69,9 +69,10 @@ void iniciar_conexion_modulos()
     pthread_t hilo_dispatch, hilo_interrupt, hilo_memoria;
     
 	pthread_create(&hilo_dispatch, NULL, (void*)canal_dispatch, NULL);
+    pthread_join(hilo_dispatch, NULL);
     pthread_create(&hilo_interrupt, NULL, (void*)canal_interrupt, NULL);
     pthread_join(hilo_interrupt, NULL);
-    pthread_join(hilo_dispatch, NULL);
+    
 
 	pthread_create(&hilo_memoria, NULL, (void*)canal_memoria, NULL);
     pthread_join(hilo_memoria, NULL);
