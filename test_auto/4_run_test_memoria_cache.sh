@@ -58,6 +58,8 @@ echo "========= INICIANDO PRUEBA: MEMORIA - CACHÉ =========="
 echo "======================================================="
 generate_configs
 
+${COMPILAR} && sleep 1
+
 # --- Parte 1: CLOCK ---
 echo -e "\n[PASO 1/2] Ejecutando con algoritmo de caché CLOCK."
 sed -i 's/REEMPLAZO_CACHE=.*/REEMPLAZO_CACHE=CLOCK/' ../cpu/cpu1.config

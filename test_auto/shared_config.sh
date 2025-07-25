@@ -27,6 +27,7 @@ export CPU_PATH="${BASE_DIR}/cpu"
 export IO_PATH="${BASE_DIR}/io"
 
 # --- Nombres de los Binarios ---
+export COMPILAR="./0_compile.sh"
 export MEMORIA_BIN="../memoria/bin/memoria"
 export KERNEL_BIN="../kernel/bin/kernel"
 export CPU_BIN="../cpu/bin/cpu"

@@ -58,6 +58,8 @@ echo "========== INICIANDO PRUEBA: MEMORIA - TLB ==========="
 echo "======================================================="
 generate_configs
 
+${COMPILAR} && sleep 1
+
 # --- Parte 1: FIFO ---
 echo -e "\n[PASO 1/2] Ejecutando con algoritmo de TLB FIFO."
 sed -i 's/REEMPLAZO_TLB=.*/REEMPLAZO_TLB=FIFO/' ../cpu/cpu1.config

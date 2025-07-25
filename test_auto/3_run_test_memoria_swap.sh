@@ -58,6 +58,8 @@ echo "========== INICIANDO PRUEBA: MEMORIA - SWAP =========="
 echo "======================================================="
 generate_configs
 
+${COMPILAR} && sleep 1
+
 (cd ${MEMORIA_PATH} && ${MEMORIA_BIN} &) && sleep 1
 (cd ${KERNEL_PATH} && ${KERNEL_BIN} "MEMORIA_IO" 90 &) && sleep 1
 (cd ${CPU_PATH} && ${CPU_BIN} 1 &) && sleep 1

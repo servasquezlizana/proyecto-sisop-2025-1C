@@ -100,6 +100,7 @@ echo "======== INICIANDO PRUEBA: ESTABILIDAD GENERAL ========"
 echo "======================================================="
 generate_configs
 
+${COMPILAR} && sleep 1
 (cd ${MEMORIA_PATH} && ${MEMORIA_BIN} &) && sleep 1
 (cd ${KERNEL_PATH} && ${KERNEL_BIN} "ESTABILIDAD_GENERAL" 0 &) && sleep 1
 (cd ${CPU_PATH} && ${CPU_BIN} 1 &) && sleep 1

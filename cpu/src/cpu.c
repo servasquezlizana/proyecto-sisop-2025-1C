@@ -2,8 +2,8 @@
 #include <utils/utils.h>
 
 int main(int argc, char* argv[]){
-    identificador = argv[1];
-    //identificador = "1";
+    //identificador = argv[1];
+    identificador = "1";
     iniciar_parametros_globales(identificador);
     iniciar_conexion_modulos();
     crear_estructuras_tlb_cache();

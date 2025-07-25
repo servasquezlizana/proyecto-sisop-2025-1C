@@ -58,6 +58,8 @@ echo "=== INICIANDO PRUEBA: PLANIFICACIÓN MED/LARGO PLAZO ==="
 echo "======================================================="
 generate_configs
 
+${COMPILAR} && sleep 1
+
 # --- Parte 1: FIFO ---
 echo -e "\n[PASO 1/2] Ejecutando con ALGORITMO_INGRESO_A_READY=FIFO."
 sed -i 's/ALGORITMO_INGRESO_A_READY=.*/ALGORITMO_INGRESO_A_READY=FIFO/' ${KERNEL_CONFIG_FILE}
