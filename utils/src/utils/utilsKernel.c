@@ -31,6 +31,7 @@ config_kernel cargar_config_kernel() {
     cfg.ALGORITMO_CORTO_PLAZO = config_get_string_value(config, "ALGORITMO_CORTO_PLAZO");
     cfg.ESTIMACION_INICIAL = config_get_double_value(config, "ESTIMACION_INICIAL");
     cfg.ALPHA = config_get_double_value(config, "ALFA");
+    cfg.TIEMPO_SUSPENSION = config_get_double_value(config, "TIEMPO_SUSPENSION");
     config_kernel_global = cfg;
     return cfg;
 }
@@ -576,12 +577,12 @@ void* planificador_corto_plazo(void* arg) {
 // Planificador Mediano Plazo: suspende procesos bloqueados por mucho tiempo
 void* planificador_mediano_plazo(void* arg) {
     while (1) {
-        sem_wait(&sem_procesos_en_blocked);
         pthread_mutex_lock(&mutex_cola_blocked);
         for (int i = 0; i < list_size(cola_blocked); i++) {
             pcb* p = list_get(cola_blocked, i);
             time_t ahora = time(NULL);
-            if (difftime(ahora, p->tiempo_inicio_estado) > 5) {
+            double tiempo_bloqueado = difftime(ahora, p->tiempo_inicio_estado);
+            if (tiempo_bloqueado * 1000 > config_kernel_global.TIEMPO_SUSPENSION) {
                 list_remove(cola_blocked, i);
                 pthread_mutex_unlock(&mutex_cola_blocked);
                 pthread_mutex_lock(&mutex_cola_suspended_blocked);

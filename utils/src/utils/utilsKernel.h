@@ -37,6 +37,7 @@ typedef struct {
     char* ALGORITMO_CORTO_PLAZO;
     double ESTIMACION_INICIAL;
     double ALPHA;
+    double TIEMPO_SUSPENSION;
 } config_kernel;
 
 // Instancia global de la configuración
