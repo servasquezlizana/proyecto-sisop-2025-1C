@@ -473,12 +473,12 @@ void* planificador_largo_plazo(void* arg) {
 
         for (int i = 0; i < list_size(asignaciones_cpu); i++) {
             asignacion_cpu_proceso* asignacion = list_get(asignaciones_cpu, i);
-            if (asignacion->pid == p->pid) {
+            if (asignacion->pid == pcb_min->pid) {
                 for (int j = 0; j < list_size(lista_cpus); j++) {
                     cpu_conexion* cpu = list_get(lista_cpus, j);
                     if (cpu->id_cpu == asignacion->id_cpu) {
                         cpu->ocupada = false;
-                        log_info(logger_kernel, "CPU %d liberada (DUMP_MEMORY/IO PID %d)", cpu->id_cpu, p->pid);
+                        log_info(logger_kernel, "CPU %d liberada (DUMP_MEMORY/IO PID %d)", cpu->id_cpu, pcb_min->pid);
                         break;
                     }
                 }

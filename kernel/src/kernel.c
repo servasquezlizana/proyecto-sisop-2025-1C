@@ -72,6 +72,7 @@ int main(int argc, char *argv[]) {
     // 2. Inicializar logger
     t_log_level log_level = log_level_from_string(config_kernel_global.LOG_LEVEL);
     logger_kernel = log_create("kernel.log", "KERNEL", 1, log_level);
+    sockets_interrupt_pendientes = list_create();
 
     // 5. Inicializar servidores para CPU (Dispatch, Interrupt) e IO
     int server_dispatch = iniciar_servidor(NULL, config_kernel_global.PUERTO_KERNEL_DISPATCH, logger_kernel, "DISPATCH");

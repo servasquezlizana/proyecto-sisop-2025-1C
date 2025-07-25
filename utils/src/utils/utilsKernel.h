@@ -77,6 +77,13 @@ typedef struct {
     int id_cpu;
 } args_dispatch_cpu;
 
+typedef struct {
+    int id_cpu;
+    int socket_interrupt;
+} interrupt_pendiente;
+
+extern t_list* sockets_interrupt_pendientes;
+
 // Operaciones posibles entre CPU y Kernel
 typedef enum {
     PROCESSO,
@@ -270,7 +277,7 @@ void inspeccionar_pcb_serializado(void* , int);
 
 // Obtención y registro de sockets de dispatch
 int obtener_socket_dispatch_para_enviar();
-void registrar_cpu_dispatch(int socket_dispatch);
+void registrar_cpu_dispatch(int socket_dispatch, int id_cpu);
 
 // Envío de interrupciones a CPU
 void enviar_interrupcion_a_cpu(int id_cpu, int pid);
