@@ -362,7 +362,14 @@ void tlb_w(int pagina, char* marco)
     tlb* entrada_tlb = malloc(sizeof(tlb));
     entrada_tlb->pag = pagina;
     entrada_tlb->marco = marco;
-    if(list_size(TransLookasideBuffer) >= entradas_tlb) list_remove(TransLookasideBuffer, 0);    
+    if(list_size(TransLookasideBuffer) >= entradas_tlb)
+    {
+        tlb* elemento_removido = malloc(sizeof(tlb));
+        tlb* elemento_removido = list_remove(TransLookasideBuffer, 0);  
+        free(elemento_removido->marco);
+        free(elemento_removido);
+    }
+    
     list_add(TransLookasideBuffer, entrada_tlb);
     return;
 }
