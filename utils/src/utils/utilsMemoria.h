@@ -98,12 +98,22 @@ typedef struct {
     int lecturas_memoria;
     int escrituras_memoria;
 } t_metricas_proceso;
+
 typedef struct {
-    FILE* archivo;
-    pthread_mutex_t mutex;
+    FILE* archivo;              
+    pthread_mutex_t mutex;      
+    int tam_pagina;
+    int cant_frames;          
+    bool* bitmap_frames;       // Bitmap de páginas libres/ocupadas
 } t_swap_manager;
 
+typedef struct {
+    int pid;
+    int nro_pagina;
+    int frame_swap;
+} t_pagina_swap;
 
+extern t_list* paginas_en_swap;
 extern t_list* lista_tablas_de_paginas;
 extern t_dictionary* tablas_por_proceso;  
 extern pthread_mutex_t tabla_mxt;
@@ -119,12 +129,8 @@ extern int total_marcos;
 extern void* memoria_principal;
 extern t_dictionary* metricas_por_pid; // clave = string del PID, valor = t_metricas_proceso*
 extern pthread_mutex_t metricas_mtx;
-extern t_swap_manager* swap_manager;
-extern t_dictionary* paginas_en_swap;
+extern t_swap_manager* swap;
 extern t_dictionary* tablas_por_pid;
-
-
-
 
 
 config_memoria inicializarConfiguracionMemoria(void);
@@ -142,8 +148,8 @@ char* deserializar_crear_proceso(t_buffer*, int*, int*);
 int generar_id_tabla();
 t_nivel_tabla* crear_tabla_nivel(int, int*, int);
 void inicializar_proceso(int, int, int);
-void suspender_proceso(int); // Ya incluida
-void reanudar_proceso(int, int, int);
+void suspender_proceso(int, t_nivel_tabla*); // Ya incluida
+void reanudar_proceso(int, t_nivel_tabla*);
 void procesar_finalizacion_proceso(t_paquete_kernel*, int);
 void liberar_tabla_nivel(t_nivel_tabla*);
 void finalizar_proceso(int);
@@ -161,7 +167,7 @@ void recibir_marco(int, t_paquete_CPU*);
 void recibir_pagina(int, t_paquete_CPU*);
 void recibir_actualizar_memoria(int, t_paquete_CPU*);
 void dump_memoria(t_paquete_kernel*, int);
-void dump_proceso(int pid);
+void dump_proceso(int);
 void procesar_desuspension_proceso(t_paquete_kernel*, int);
 void procesar_suspension_proceso(t_paquete_kernel*, int);
 void* gestion_MultiProcesamiento();
@@ -170,7 +176,13 @@ void procesar_disponibilidad_memoria(t_paquete_kernel*, int);
 void finalizar_memoria(void);
 t_swap_manager* inicializar_swap(void);
 t_entrada_pagina* buscar_entrada_pagina(int, char**);
-t_nivel_tabla* buscar_tabla_hoja(int pid);
-void escribir_paginas(t_nivel_tabla*, FILE*, int*, int*);
-int* intdup(int valor);
+t_nivel_tabla* buscar_tabla_hoja(int);
+void finalizar_swap(void);
+void guardar_pagina_en_swap(int,int,void*);
+void* cargar_pagina_desde_swap(int, int);
+void liberar_paginas_swap(int);
+void inicializar_marcos(int);
+void asignar_marcos_a_tabla(t_nivel_tabla*, int, int*, int);
+int obtener_marco_por_pid(int);
+int obtener_marco_libre_global(void);
 #endif /* UTILSMEMORIA_H_ */
