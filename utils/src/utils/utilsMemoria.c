@@ -598,7 +598,6 @@ void suspender_proceso(int pid, t_nivel_tabla *tabla) {
 
             if (pagina->marco != -1) {
                 void *direccion = memoria_principal + pagina->marco * config_data_memoria.TAM_PAGINA;
-                log_info(logger_memoria, "1. guardar_pagina_en_swap");
                 guardar_pagina_en_swap( pid, pagina->numero_pagina, direccion);
 
                 marcos_libres[pagina->marco] = true;
