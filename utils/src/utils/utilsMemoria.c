@@ -364,7 +364,7 @@ t_nivel_tabla* crear_tabla_nivel(int nivel_actual, int* pagina_actual, int pagin
 }
 t_nivel_tabla* buscar_tabla_hoja(int pid) {
     char* clave_pid = string_itoa(pid);
-    t_nivel_tabla* tabla = dictionary_get(tablas_por_pid, clave_pid);
+    t_nivel_tabla* tabla = dictionary_get(tablas_por_proceso, clave_pid);
     free(clave_pid);
 
     while (!tabla->es_hoja)
@@ -502,13 +502,12 @@ void asignar_marcos_a_tabla(t_nivel_tabla* tabla, int paginas_necesarias, int* p
             int cantidad_marcos = config_data_memoria.TAM_MEMORIA / config_data_memoria.TAM_PAGINA;
 
             for (int m = 0; m < cantidad_marcos; m++) {
-                if (marcos_libres[m]) {  // marco libre
+                if (!marcos_libres[m]) {
                     entrada->marco = m;
-                    marcos_libres[m] = false;  // ahora está ocupado
+                    marcos_libres[m] = true;
                     (*paginas_asignadas)++;
                     marco_asignado = true;
 
-                    // === Agregamos el marco a la lista del PID ===
                     char *pid_str = string_itoa(pid);
                     t_list *lista_marcos = dictionary_get(marcos_por_pid, pid_str);
                     if (!lista_marcos) {
@@ -519,7 +518,6 @@ void asignar_marcos_a_tabla(t_nivel_tabla* tabla, int paginas_necesarias, int* p
                     *marco_ptr = m;
                     list_add(lista_marcos, marco_ptr);
                     free(pid_str);
-                    // ============================================
 
                     break;
                 }
@@ -527,7 +525,7 @@ void asignar_marcos_a_tabla(t_nivel_tabla* tabla, int paginas_necesarias, int* p
 
             if (!marco_asignado) {
                 log_error(logger_memoria, "No se pudo asignar marco a página %d. Memoria insuficiente", entrada->numero_pagina);
-                entrada->marco = -1;
+                entrada->marco = -1;         // explícito, aunque ya estaba así
             }
         }
     } else {
@@ -536,7 +534,6 @@ void asignar_marcos_a_tabla(t_nivel_tabla* tabla, int paginas_necesarias, int* p
         }
     }
 }
-
 
 void inicializar_metricas(int pid) {
     t_metricas_proceso* m = calloc(1, sizeof(t_metricas_proceso)); //Inicializo todo en 0
@@ -557,7 +554,6 @@ void inicializar_proceso(int pid, int tamanio, int cliente) {
     // Creo las tablas para el proceso
     int pagina_actual = 0;
     t_nivel_tabla* raiz = crear_tabla_nivel(0, &pagina_actual, paginas_necesarias);
-    tablas_por_proceso = dictionary_create();
 
     pthread_mutex_lock(&tabla_mxt);
     dictionary_put(tablas_por_proceso, string_itoa(pid), raiz);
@@ -582,9 +578,8 @@ void disponibilidad_memoria(int tamanio, int pid, int cliente){
     
     int paginas_necesarias = (tamanio - 1) / config_data_memoria.TAM_PAGINA;
 
-    int disponibles = 0;
-    for (int i = 0; i < (config_data_memoria.TAM_MEMORIA / config_data_memoria.TAM_PAGINA); i++)
-        if (marcos_libres[i]) disponibles++;
+    int disponibles = config_data_memoria.TAM_MEMORIA / config_data_memoria.TAM_PAGINA;
+
 
     if (disponibles < paginas_necesarias) {
         send(cliente, 0, sizeof(int), 0);
@@ -603,6 +598,7 @@ void suspender_proceso(int pid, t_nivel_tabla *tabla) {
 
             if (pagina->marco != -1) {
                 void *direccion = memoria_principal + pagina->marco * config_data_memoria.TAM_PAGINA;
+                log_info(logger_memoria, "1. guardar_pagina_en_swap");
                 guardar_pagina_en_swap( pid, pagina->numero_pagina, direccion);
 
                 marcos_libres[pagina->marco] = true;
@@ -642,16 +638,17 @@ void guardar_pagina_en_swap(int pid, int nro_pagina, void *contenido) {
             pagina->nro_pagina = nro_pagina;
             pagina->frame_swap = i;
             list_add(paginas_en_swap, pagina);
-            return;
-        }
-        else {
-            log_error(logger_memoria, "No hay espacio en SWAP para guardar página %u del PID %u", nro_pagina, pid);
+
             pthread_mutex_unlock(&swap->mutex);
+            return;
         }
     }
 
+    // No había espacio
+    log_error(logger_memoria, "No hay espacio en SWAP para guardar página %u del PID %u", nro_pagina, pid);
     pthread_mutex_unlock(&swap->mutex);
 }
+
 
 
 void reanudar_proceso(int pid, t_nivel_tabla *tabla) {
@@ -695,7 +692,7 @@ void* cargar_pagina_desde_swap(int pid, int nro_pagina) {
         if (pag->pid == pid && pag->nro_pagina == nro_pagina) {
             void *contenido = malloc(swap->tam_pagina);
             fseek(swap->archivo, pag->frame_swap * swap->tam_pagina, SEEK_SET);
-            usleep(config_data_memoria.RETARDO_SWAP * 1000);
+            usleep(config_data_memoria.RETARDO_SWAP);
             fread(contenido, swap->tam_pagina, 1, swap->archivo);
 
             pthread_mutex_unlock(&swap->mutex);
@@ -774,7 +771,7 @@ void inicializar_estructuras_memoria() {
     pseudocodigo = dictionary_create();
     pthread_mutex_init(&pseudocodigo_mtx, NULL);
     marcos_por_pid = dictionary_create();
-    tablas_por_pid = dictionary_create();
+    tablas_por_proceso = dictionary_create();
     swap = inicializar_swap();
 }
 
@@ -1168,7 +1165,7 @@ void procesar_suspension_proceso(t_paquete_kernel* paquete, int cliente_kernel) 
     char *pid_str = string_itoa(pid);
 
     pthread_mutex_lock(&tabla_mxt);
-    t_nivel_tabla *tabla_raiz = dictionary_get(tablas_por_pid, pid_str);
+    t_nivel_tabla *tabla_raiz = dictionary_get(tablas_por_proceso, pid_str);
     pthread_mutex_unlock(&tabla_mxt);
 
     suspender_proceso(pid, tabla_raiz); 
@@ -1197,7 +1194,7 @@ void procesar_desuspension_proceso(t_paquete_kernel* paquete, int cliente_kernel
     
     char *pid_str = string_itoa(pid);
     pthread_mutex_lock(&tabla_mxt);
-    t_nivel_tabla *tabla_raiz = dictionary_get(tablas_por_pid, pid_str);
+    t_nivel_tabla *tabla_raiz = dictionary_get(tablas_por_proceso, pid_str);
     pthread_mutex_unlock(&tabla_mxt);
 
     reanudar_proceso(pid, tabla_raiz); 
