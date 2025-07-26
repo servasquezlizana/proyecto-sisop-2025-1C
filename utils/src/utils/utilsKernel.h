@@ -298,4 +298,8 @@ extern pthread_mutex_t mutex_asignaciones;
 // Envío de interrupción a un proceso por PID
 void enviar_interrupcion_a_pid(int pid);
 
+// FUNCIÓN DE LIMPIEZA
+// Libera toda la memoria al finalizar el programa (para evitar memory leaks)
+void limpiar_memoria_kernel();
+
 #endif /* UTILS_KERNEL_H_ */

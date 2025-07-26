@@ -32,6 +32,10 @@ config_kernel cargar_config_kernel() {
     cfg.ESTIMACION_INICIAL = config_get_double_value(config, "ESTIMACION_INICIAL");
     cfg.ALPHA = config_get_double_value(config, "ALFA");
     cfg.TIEMPO_SUSPENSION = config_get_double_value(config, "TIEMPO_SUSPENSION");
+    
+    // ARREGLO MEMORY LEAK: Liberar el t_config después de leer los valores
+    config_destroy(config);
+    
     config_kernel_global = cfg;
     return cfg;
 }
@@ -225,11 +229,12 @@ pcb* buscar_y_remover_de_lista_por_pid(t_list* lista, int pid) {
 // Consulta a memoria si hay espacio disponible para el proceso
 bool memoria_disponible(int pid, int tamanio) {
     int conexion = crear_conexion(config_kernel_global.IP_MEMORIA, config_kernel_global.PUERTO_MEMORIA, logger_kernel, "memoria");
-    enviarHandshake(3, 1, conexion);
     if (conexion < 0){
         log_error(logger_kernel, "No se pudo conectar con memoria para consultar espacio disponible..");
         return false;
     }
+    
+    enviarHandshake(3, 1, conexion);
     int codigo = CONSULTAR_DISPONIBILIDAD_MEMORIA;
     log_info(logger_kernel, "Consultando si hay memoria disponible..");
     
@@ -306,14 +311,40 @@ void enviar_a_cpu(pcb* proceso) {
 
     if (socket_destino == -1) {
         log_error(logger_kernel, "[DISPATCH] No hay CPU libre para enviar el proceso PID=%d", proceso->pid);
+        
+        // CRÍTICO: Si no hay CPU disponible, volver el proceso a READY
+        pthread_mutex_lock(&mutex_cola_exec);
+        pcb* proceso_exec = buscar_y_remover_de_exec(proceso->pid);
+        pthread_mutex_unlock(&mutex_cola_exec);
+        
+        if (proceso_exec) {
+            pthread_mutex_lock(&mutex_cola_ready);
+            list_add_in_index(cola_ready, 0, proceso_exec); // Agregar al frente para que tenga prioridad
+            cambiar_estado(proceso_exec, READY);
+            log_info(logger_kernel, "[DEBUG] PID=%d devuelto a READY por falta de CPU", proceso->pid);
+            pthread_mutex_unlock(&mutex_cola_ready);
+            sem_post(&sem_procesos_en_ready); // Notificar que hay proceso en READY
+        }
     } else {
-        // Guardar asignación PID -> CPU
+        // LIMPIAR asignaciones anteriores del mismo PID antes de crear nueva
+        pthread_mutex_lock(&mutex_asignaciones);
+        
+        // Buscar y eliminar asignaciones anteriores de este PID
+        for (int i = list_size(asignaciones_cpu) - 1; i >= 0; i--) {
+            asignacion_cpu_proceso* asignacion_anterior = list_get(asignaciones_cpu, i);
+            if (asignacion_anterior->pid == proceso->pid) {
+                list_remove(asignaciones_cpu, i);
+                free(asignacion_anterior);
+                log_info(logger_kernel, "[DEBUG] Asignación anterior de PID=%d eliminada", proceso->pid);
+            }
+        }
+        
+        // Crear nueva asignación PID -> CPU
         asignacion_cpu_proceso* asignacion = malloc(sizeof(asignacion_cpu_proceso));
         asignacion->pid = proceso->pid;
         asignacion->id_cpu = id_cpu;
-
-        pthread_mutex_lock(&mutex_asignaciones);
         list_add(asignaciones_cpu, asignacion);
+        
         pthread_mutex_unlock(&mutex_asignaciones);
 
         enviar_paquete(paquete, socket_destino, logger_kernel);
@@ -1377,7 +1408,6 @@ void crear_nuevo_proceso(char* archivo, int tamanio) {
     log_info(logger_kernel, "[DEBUG CREAR PROCESO] Proceso PID=%d agregado a cola NEW (tamaño actual: %d). Semáforo NEW notificado.", pid, tamanio_cola_new);
 }
 
-
 // Envía la solicitud de creación de proceso a Memoria
 bool enviar_proceso_a_memoria(int pid, int tamanio, char* path_archivo) {
     int conexion = crear_conexion(config_kernel_global.IP_MEMORIA, config_kernel_global.PUERTO_MEMORIA, logger_kernel, "memoria");
@@ -1719,4 +1749,65 @@ void enviar_interrupcion_a_pid(int pid) {
     cpu->ocupada = false;
     log_info(logger_kernel, "[DEBUG] CPU %d liberada por interrupción (PID=%d)", id_cpu, pid);
     pthread_mutex_unlock(&mutex_lista_cpus);
+}
+
+// FUNCIÓN DE LIMPIEZA GENERAL
+
+// Libera toda la memoria al finalizar el programa (para evitar memory leaks)
+void limpiar_memoria_kernel() {
+    log_info(logger_kernel, "Iniciando limpieza de memoria del kernel...");
+    
+    // Liberar las colas de planificación
+    destruir_colas_planificacion();
+    log_info(logger_kernel, "Colas de planificación liberadas");
+    
+    // Liberar mutex de las colas
+    destruir_colas_mutex_planificacion();
+    log_info(logger_kernel, "Mutex de colas liberados");
+    
+    // Liberar dispositivos IO y su mutex
+    destruir_lista_y_mutex_dispositivos_io();
+    log_info(logger_kernel, "Lista de dispositivos IO liberada");
+    
+    // Liberar lista de CPUs y asignaciones
+    pthread_mutex_lock(&mutex_lista_cpus);
+    list_destroy_and_destroy_elements(lista_cpus, free);
+    pthread_mutex_unlock(&mutex_lista_cpus);
+    pthread_mutex_destroy(&mutex_lista_cpus);
+    log_info(logger_kernel, "Lista de CPUs liberada");
+    
+    pthread_mutex_lock(&mutex_asignaciones);
+    list_destroy_and_destroy_elements(asignaciones_cpu, free);
+    pthread_mutex_unlock(&mutex_asignaciones);
+    pthread_mutex_destroy(&mutex_asignaciones);
+    log_info(logger_kernel, "Lista de asignaciones CPU liberada");
+    
+    // Liberar lista de sockets interrupt pendientes
+    if (sockets_interrupt_pendientes) {
+        list_destroy_and_destroy_elements(sockets_interrupt_pendientes, free);
+    }
+    log_info(logger_kernel, "Sockets interrupt pendientes liberados");
+    
+    // Liberar semáforos
+    destruir_semaforos();
+    sem_destroy(&sem_procesos_en_ready);
+    sem_destroy(&sem_procesos_en_blocked);
+    pthread_mutex_destroy(&mutex_pid);
+    log_info(logger_kernel, "Semáforos liberados");
+    
+    // Liberar memoria de la configuración global
+    free(config_kernel_global.IP_MEMORIA);
+    free(config_kernel_global.PUERTO_MEMORIA);
+    free(config_kernel_global.IP_KERNEL);
+    free(config_kernel_global.PUERTO_KERNEL_DISPATCH);
+    free(config_kernel_global.PUERTO_KERNEL_INTERRUPT);
+    free(config_kernel_global.PUERTO_IO);
+    free(config_kernel_global.LOG_LEVEL);
+    free(config_kernel_global.ALGORITMO_INGRESO_A_READY);
+    free(config_kernel_global.ALGORITMO_CORTO_PLAZO);
+    log_info(logger_kernel, "Configuración global liberada");
+    
+    // Liberar el logger al final
+    log_info(logger_kernel, "Limpieza de memoria completada");
+    log_destroy(logger_kernel);
 }

@@ -1,4 +1,3 @@
-
 #include <stdio.h>
 #include <utils/utilsKernel.h>
 
@@ -93,6 +92,13 @@ int main(int argc, char *argv[]) {
     // 7. Inicializar colas y mutex de planificación
     inicializar_colas_planificacion();
     inicializar_colas_mutex_planificacion();
+    
+    // 7.1 Inicializar listas adicionales
+    inicializar_lista_cpus();
+    inicializar_lista_mutex_cpus();
+    inicializar_lista_asignacion_cpus();
+    inicializar_lista_dispositivos_io();
+    inicializar_lista_mutex_dispositivos_io();
 
     // 8. Inicializar semáforos
     sem_init(&sem_procesos_en_new_o_suspended_ready, 0, 0);
@@ -133,13 +139,8 @@ int main(int argc, char *argv[]) {
     pthread_join(hilo_mediano_plazo, NULL);
 
     // 11. Liberar recursos y finalizar
-    destruir_colas_planificacion();
-    destruir_colas_mutex_planificacion();
-    destruir_semaforos();
-    destruir_lista_y_mutex_dispositivos_io();
+    limpiar_memoria_kernel();  // Nueva función que libera toda la memoria
 
-    log_info(logger_kernel, "Finalizando Kernel");
-    log_destroy(logger_kernel);
     close(server_dispatch);
     close(server_interrupt);
     close(server_io);
