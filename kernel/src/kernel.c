@@ -6,6 +6,7 @@
 // Logger y configuración
 t_log* logger_kernel;
 t_config* config;
+t_config* config_global_ptr; // Para poder liberar la configuración al final
 
 // Colas de planificación
 

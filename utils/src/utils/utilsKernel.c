@@ -13,12 +13,17 @@ int contador_pid = 0;
 // Lista temporal de sockets INTERRUPT no asociados
 t_list* sockets_interrupt_pendientes;
 
+// Variable para el config (para poder liberarlo al final)
+extern t_config* config_global_ptr;
+
 
 // FUNCIONES DE CONFIGURACIÓN Y HANDSHAKE
 
 // Carga la configuración del kernel desde el archivo kernel.config
 config_kernel cargar_config_kernel() {
     t_config* config = config_create("./kernel.config");
+    config_global_ptr = config; // Guardar para liberar al final
+    
     config_kernel cfg;
     cfg.IP_MEMORIA = config_get_string_value(config, "IP_MEMORIA");
     cfg.PUERTO_MEMORIA = config_get_string_value(config, "PUERTO_MEMORIA");
@@ -32,9 +37,6 @@ config_kernel cargar_config_kernel() {
     cfg.ESTIMACION_INICIAL = config_get_double_value(config, "ESTIMACION_INICIAL");
     cfg.ALPHA = config_get_double_value(config, "ALFA");
     cfg.TIEMPO_SUSPENSION = config_get_double_value(config, "TIEMPO_SUSPENSION");
-    
-    // ARREGLO MEMORY LEAK: Liberar el t_config después de leer los valores
-    config_destroy(config);
     
     config_kernel_global = cfg;
     return cfg;
@@ -1796,16 +1798,10 @@ void limpiar_memoria_kernel() {
     log_info(logger_kernel, "Semáforos liberados");
     
     // Liberar memoria de la configuración global
-    free(config_kernel_global.IP_MEMORIA);
-    free(config_kernel_global.PUERTO_MEMORIA);
-    free(config_kernel_global.IP_KERNEL);
-    free(config_kernel_global.PUERTO_KERNEL_DISPATCH);
-    free(config_kernel_global.PUERTO_KERNEL_INTERRUPT);
-    free(config_kernel_global.PUERTO_IO);
-    free(config_kernel_global.LOG_LEVEL);
-    free(config_kernel_global.ALGORITMO_INGRESO_A_READY);
-    free(config_kernel_global.ALGORITMO_CORTO_PLAZO);
-    log_info(logger_kernel, "Configuración global liberada");
+    if (config_global_ptr) {
+        config_destroy(config_global_ptr);
+        log_info(logger_kernel, "Configuración global liberada");
+    }
     
     // Liberar el logger al final
     log_info(logger_kernel, "Limpieza de memoria completada");
