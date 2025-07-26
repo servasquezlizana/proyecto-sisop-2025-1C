@@ -5,14 +5,12 @@ pthread_mutex_t metricas_mtx;
 pthread_mutex_t id_tabla_mxt;
 t_dictionary* tablas_por_proceso; 
 t_dictionary* metricas_por_pid;
-int contador_id_tabla;
-t_dictionary *marcos_por_pid;     // Diccionario PID → lista de marcos asignados
+t_dictionary* marcos_por_pid;     // Diccionario PID → lista de marcos asignados
 bool* marcos_libres; // Bitmap de marcos
 int total_marcos;
-t_list* lista_tablas_de_paginas;
 t_swap_manager* swap;
 t_list* paginas_en_swap;
- 
+pthread_mutex_t marcos_mtx;
 
 config_memoria inicializarConfiguracionMemoria(){
 
@@ -39,6 +37,32 @@ config_memoria inicializarConfiguracionMemoria(){
     return config_data_memoria;
 };
 
+void inicializar_estructuras_memoria() {
+    total_marcos = config_data_memoria.TAM_MEMORIA / config_data_memoria.TAM_PAGINA;
+    marcos_libres = malloc(total_marcos * sizeof(bool));
+
+    if (marcos_libres == NULL) {
+        log_error(logger_memoria, "Fallo al reservar memoria para marcos_libres");
+        exit(EXIT_FAILURE);
+    }
+
+    for (int i = 0; i < total_marcos; i++)
+        marcos_libres[i] = true;
+
+    pseudocodigo = dictionary_create();
+    marcos_por_pid = dictionary_create();
+    tablas_por_proceso = dictionary_create();
+    swap = inicializar_swap();
+    metricas_por_pid = dictionary_create();
+
+    pthread_mutex_init(&tabla_mxt, NULL);
+    pthread_mutex_init(&metricas_mtx, NULL);
+    pthread_mutex_init(&pseudocodigo_mtx, NULL);
+    pthread_mutex_init(&marcos_mtx, NULL);
+    
+
+    memoria_principal = malloc(config_data_memoria.TAM_MEMORIA);
+}
 
 int iniciarServidorMemoria(int puerto)
 {
@@ -52,7 +76,7 @@ int iniciarServidorMemoria(int puerto)
     hints.ai_socktype = SOCK_STREAM;
     hints.ai_flags = AI_PASSIVE;
 
-    getaddrinfo(NULL, string_itoa(puerto), &hints, &servinfo);
+getaddrinfo(NULL, string_itoa(puerto), &hints, &servinfo);
 
     // Creamos el socket de escucha del servidor
 
@@ -247,7 +271,6 @@ void enviar_configuracion_a_cpu(int cliente_CPU) {
              tam_pagina, entradas_por_tabla, cantidad_niveles);
 }
 
-
 void almacenar_pseudocodigo(int pid, char* nombre_archivo) {
     t_list* lista_instrucciones = list_create();
 
@@ -264,11 +287,11 @@ void almacenar_pseudocodigo(int pid, char* nombre_archivo) {
         return;
     }
 
-    char* linea = string_new();
-    char* pid_char = string_itoa(pid);
+    char* linea = NULL;
     size_t tam = 0;
-    while(getline(&linea, &tam, archivo) != -1)
-    {
+    char* pid_char = string_itoa(pid);
+
+    while (getline(&linea, &tam, archivo) != -1) {
         size_t len = strlen(linea);
         if (len > 0 && linea[len - 1] == '\n') {
             linea[len - 1] = '\0';
@@ -276,13 +299,17 @@ void almacenar_pseudocodigo(int pid, char* nombre_archivo) {
         char* linea_dup = string_duplicate(linea);
         list_add(lista_instrucciones, linea_dup);
     }
-    
-    dictionary_put(pseudocodigo, pid_char, lista_instrucciones);
 
+    pthread_mutex_lock(&pseudocodigo_mtx);
+    dictionary_put(pseudocodigo, pid_char, lista_instrucciones);
+    pthread_mutex_unlock(&pseudocodigo_mtx);
+
+    free(linea);    
     fclose(archivo);
     free(path);
     free(pid_char);
 }
+
 
 
 
@@ -327,14 +354,6 @@ void procesar_disponibilidad_memoria(t_paquete_kernel* paquete, int cliente){
     disponibilidad_memoria(tamanio, pid, cliente);
 }
 
-int generar_id_tabla(){
-    pthread_mutex_lock(&id_tabla_mxt);
-    int nuevo_id = contador_id_tabla;
-    contador_id_tabla ++;
-    pthread_mutex_unlock(&id_tabla_mxt);
-    return nuevo_id;
-}
-
 // Crea una tabla de páginas multinivel desde nivel_actual hasta el final
 // Devuelve un puntero a t_nivel_tabla que puede tener subtablas o páginas
 
@@ -359,16 +378,6 @@ t_nivel_tabla* crear_tabla_nivel(int nivel_actual, int* pagina_actual, int pagin
             list_add(tabla->contenido.tablas_hijas, hijo);
         }
     }
-
-    return tabla;
-}
-t_nivel_tabla* buscar_tabla_hoja(int pid) {
-    char* clave_pid = string_itoa(pid);
-    t_nivel_tabla* tabla = dictionary_get(tablas_por_proceso, clave_pid);
-    free(clave_pid);
-
-    while (!tabla->es_hoja)
-        tabla = list_get(tabla->contenido.tablas_hijas, 0);
 
     return tabla;
 }
@@ -406,6 +415,8 @@ void enviar_instruccion(int cliente_CPU, t_paquete_CPU* paquete, t_log* logger_m
 
     // Enviar la instrucción
     enviar_paquete_instruccion(cliente_CPU, instruccion, P_INSTRUCCION, logger_memoria, config_data_memoria.RETARDO_MEMORIA);
+
+    free(pid_char);
 }
 
 void enviar_paquete_instruccion(int cliente, char* contenido, t_operaciones_cpu codigo_operacion, t_log* logger, int retardo_time) {
@@ -494,21 +505,20 @@ void eliminar_tabla_paginas(int pid) {
 
 // Asignar marcos a las páginas (nivel hoja)
 void asignar_marcos_a_tabla(t_nivel_tabla* tabla, int paginas_necesarias, int* paginas_asignadas, int pid) {
+    char *pid_str = string_itoa(pid);
+
     if (tabla->es_hoja) {
         for (int i = 0; i < list_size(tabla->contenido.entradas_pagina) && *paginas_asignadas < paginas_necesarias; i++) {
             t_entrada_pagina* entrada = list_get(tabla->contenido.entradas_pagina, i);
 
-            bool marco_asignado = false;
-            int cantidad_marcos = config_data_memoria.TAM_MEMORIA / config_data_memoria.TAM_PAGINA;
-
-            for (int m = 0; m < cantidad_marcos; m++) {
-                if (!marcos_libres[m]) {
+            for (int m = 0; m < total_marcos; m++) {  // Usamos total_marcos
+                if (marcos_libres[m]) { // Marco disponible
                     entrada->marco = m;
-                    marcos_libres[m] = true;
+                    marcos_libres[m] = false; // Ocupamos el marco
                     (*paginas_asignadas)++;
-                    marco_asignado = true;
 
-                    char *pid_str = string_itoa(pid);
+                    //pthread_mutex_lock(&marcos_mtx);
+                    // Registrar el marco en marcos_por_pid
                     t_list *lista_marcos = dictionary_get(marcos_por_pid, pid_str);
                     if (!lista_marcos) {
                         lista_marcos = list_create();
@@ -517,15 +527,9 @@ void asignar_marcos_a_tabla(t_nivel_tabla* tabla, int paginas_necesarias, int* p
                     int *marco_ptr = malloc(sizeof(int));
                     *marco_ptr = m;
                     list_add(lista_marcos, marco_ptr);
-                    free(pid_str);
-
+                    //pthread_mutex_unlock(&marcos_mtx);
                     break;
                 }
-            }
-
-            if (!marco_asignado) {
-                log_error(logger_memoria, "No se pudo asignar marco a página %d. Memoria insuficiente", entrada->numero_pagina);
-                entrada->marco = -1;         // explícito, aunque ya estaba así
             }
         }
     } else {
@@ -533,13 +537,17 @@ void asignar_marcos_a_tabla(t_nivel_tabla* tabla, int paginas_necesarias, int* p
             asignar_marcos_a_tabla(list_get(tabla->contenido.tablas_hijas, i), paginas_necesarias, paginas_asignadas, pid);
         }
     }
+
+    free(pid_str);
 }
+
 
 void inicializar_metricas(int pid) {
     t_metricas_proceso* m = calloc(1, sizeof(t_metricas_proceso)); //Inicializo todo en 0
     char* clave = string_itoa(pid);
-    metricas_por_pid = dictionary_create();
+    pthread_mutex_lock(&metricas_mtx);
     dictionary_put(metricas_por_pid, clave, m);
+    pthread_mutex_unlock(&metricas_mtx);
     free(clave);
 }
 
@@ -551,26 +559,32 @@ void inicializar_proceso(int pid, int tamanio, int cliente) {
 
     int paginas_necesarias = (tamanio + config_data_memoria.TAM_PAGINA - 1) / config_data_memoria.TAM_PAGINA;
 
-    // Creo las tablas para el proceso
+    // Crear tabla de páginas para el proceso
     int pagina_actual = 0;
     t_nivel_tabla* raiz = crear_tabla_nivel(0, &pagina_actual, paginas_necesarias);
 
+    // Guardar tabla en el diccionario
+    char* clave = string_itoa(pid);
     pthread_mutex_lock(&tabla_mxt);
-    dictionary_put(tablas_por_proceso, string_itoa(pid), raiz);
-    pthread_mutex_unlock(&tabla_mxt);
-    pthread_mutex_lock(&tabla_mxt);
-    t_nivel_tabla* tabla = dictionary_get(tablas_por_proceso, string_itoa(pid));
+    dictionary_put(tablas_por_proceso, clave, raiz);
     pthread_mutex_unlock(&tabla_mxt);
 
+    // Asignar marcos a la tabla
     int asignadas = 0;
-    asignar_marcos_a_tabla(tabla, paginas_necesarias, &asignadas, pid);
+    asignar_marcos_a_tabla(raiz, paginas_necesarias, &asignadas, pid);
 
+    // Inicializar métricas
     inicializar_metricas(pid);
 
+    // Responder al cliente
     int resp = 1;
     send(cliente, &resp, sizeof(int), 0);
-    log_info(logger_memoria, "PID: %d - Proceso Creado - Tamaño: %d", pid, tamanio);
+    log_info(logger_memoria, "PID: %d - Proceso Creado - Tamaño: %d - Páginas: %d - Marcos asignados: %d", 
+             pid, tamanio, paginas_necesarias, asignadas);
+
+    free(clave);
 }
+
 
 
 
@@ -755,25 +769,6 @@ void procesar_finalizacion_proceso(t_paquete_kernel* paquete, int cliente) {
 }
 
 
-void inicializar_estructuras_memoria() {
-    total_marcos = config_data_memoria.TAM_MEMORIA / config_data_memoria.TAM_PAGINA;
-    marcos_libres = malloc(total_marcos * sizeof(bool));
-
-    if (marcos_libres == NULL) {
-        log_error(logger_memoria, "Fallo al reservar memoria para marcos_libres");
-        exit(EXIT_FAILURE);
-    }
-
-    for (int i = 0; i < total_marcos; i++)
-        marcos_libres[i] = true;
-
-    pseudocodigo = dictionary_create();
-    pthread_mutex_init(&pseudocodigo_mtx, NULL);
-    marcos_por_pid = dictionary_create();
-    tablas_por_proceso = dictionary_create();
-    swap = inicializar_swap();
-}
-
 void recibir_lectura_memoria(int socket, t_paquete_CPU* paquete) {
     int pid;
     char* direccion_fisica_str;
@@ -837,8 +832,10 @@ void recibir_lectura_memoria(int socket, t_paquete_CPU* paquete) {
 
     // Metricas
     pthread_mutex_lock(&metricas_mtx);
-    t_metricas_proceso* m = dictionary_get(metricas_por_pid, string_itoa(pid));
+    char* clave = string_itoa(pid);
+    t_metricas_proceso* m = dictionary_get(metricas_por_pid, clave);
     m->lecturas_memoria++;
+    free(clave);
     pthread_mutex_unlock(&metricas_mtx);
 
     free(contenido);
@@ -892,16 +889,17 @@ void recibir_escritura_memoria(int socket, t_paquete_CPU* paquete) {
     char* pid_str = string_itoa(pid);
     pthread_mutex_lock(&tabla_mxt);
     t_nivel_tabla* tabla = dictionary_get(tablas_por_proceso, pid_str);
-    marcar_modificado_en_tabla(tabla, marco);
     pthread_mutex_unlock(&tabla_mxt);
-    free(pid_str);
+    marcar_modificado_en_tabla(tabla, marco);
+    
 
     // Métricas
     pthread_mutex_lock(&metricas_mtx);
-    t_metricas_proceso* m = dictionary_get(metricas_por_pid, string_itoa(pid));
+    t_metricas_proceso* m = dictionary_get(metricas_por_pid, pid_str);
     m->escrituras_memoria++;
     pthread_mutex_unlock(&metricas_mtx);
 
+    free(pid_str);
     log_info(logger_memoria, "## Escritura Memoria - PID: %d - Marco: %d - Despl: %d - Tam: %d - Contenido: %s",
              pid, marco, desplazamiento_memoria, tamanio_len, contenido);
 
@@ -1054,7 +1052,6 @@ void recibir_marco(int socket, t_paquete_CPU* paquete) {
 
     // 5. Buscar entrada de página
     t_entrada_pagina* entrada = buscar_entrada_pagina(pid, tokens);
-
     if (!entrada) {
         log_error(logger_memoria, "PID %d - Entrada inválida", pid);
         free(direccion_logica);
@@ -1084,13 +1081,12 @@ void recibir_marco(int socket, t_paquete_CPU* paquete) {
     t_metricas_proceso* m = dictionary_get(metricas_por_pid, clave);
     if (m) m->accesos_tablas_paginas += config_data_memoria.CANTIDAD_NIVELES;
     pthread_mutex_unlock(&metricas_mtx);
-    free(clave);
 
     // Enviar marco como string
     char* marco_str = string_itoa(marco);
     enviar_paquete_instruccion(socket, marco_str, MARCO, logger_memoria, 0);
 
-
+    free(clave);
     free(marco_str);
     free(direccion_logica);
     string_iterate_lines(tokens, (void (*)(char*)) free);
@@ -1274,6 +1270,19 @@ void recibir_pagina(int socket, t_paquete_CPU* paquete) {
 void finalizar_memoria() {
     finalizar_swap();
     free(memoria_principal);
+    free(marcos_libres);
+
+    //Destruir Diccionarios
+    dictionary_destroy(marcos_por_pid);
+    dictionary_destroy(tablas_por_proceso);
+    dictionary_destroy(metricas_por_pid);
+
+    // Destruir mutex
+    pthread_mutex_destroy(&pseudocodigo_mtx);
+    pthread_mutex_destroy(&metricas_mtx);
+    pthread_mutex_destroy(&tabla_mxt);
+    pthread_mutex_destroy(&marcos_mtx);
+
     log_destroy(logger_memoria);
 }
 
