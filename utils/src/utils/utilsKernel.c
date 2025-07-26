@@ -285,6 +285,14 @@ void enviar_a_cpu(pcb* proceso) {
 
     // Buscar una CPU libre
     pthread_mutex_lock(&mutex_lista_cpus);
+    
+    // Debug: mostrar estado de todas las CPUs
+    log_info(logger_kernel, "[DEBUG] Buscando CPU libre para PID=%d. Total CPUs: %d", proceso->pid, list_size(lista_cpus));
+    for (int i = 0; i < list_size(lista_cpus); i++) {
+        cpu_conexion* cpu_debug = list_get(lista_cpus, i);
+        log_info(logger_kernel, "[DEBUG] CPU %d: ocupada=%s", cpu_debug->id_cpu, cpu_debug->ocupada ? "SI" : "NO");
+    }
+    
     for (int i = 0; i < list_size(lista_cpus); i++) {
         cpu_conexion* cpu = list_get(lista_cpus, i);
         if (!cpu->ocupada) {
@@ -404,15 +412,23 @@ void* planificador_largo_plazo(void* arg) {
             pthread_mutex_lock(&mutex_cola_new);
             if (!list_is_empty(cola_new)) {
                 pcb* p = list_get(cola_new, 0);
+                log_info(logger_kernel, "[DEBUG LARGO PLAZO] Intentando mover proceso PID=%d de NEW a READY (memoria requerida: %d)", p->pid, p->memoria_requerida);
+                
                 if (memoria_disponible(p->pid, p->memoria_requerida)) {
                     list_remove(cola_new, 0);
+                    int tamanio_cola_new_despues = list_size(cola_new);
                     pthread_mutex_unlock(&mutex_cola_new);
 
                     pthread_mutex_lock(&mutex_cola_ready);
                     mover_proceso(NULL, cola_ready, p, READY);
+                    int tamanio_cola_ready_despues = list_size(cola_ready);
+                    log_info(logger_kernel, "[DEBUG LARGO PLAZO] Proceso PID=%d movido de NEW a READY. Cola NEW: %d, Cola READY: %d", 
+                            p->pid, tamanio_cola_new_despues, tamanio_cola_ready_despues);
+                    
                     verificar_desalojo_srt(p);
                     pthread_mutex_unlock(&mutex_cola_ready);
                     sem_post(&sem_procesos_en_ready);
+                    log_info(logger_kernel, "[DEBUG LARGO PLAZO] Semáforo READY notificado para PID=%d", p->pid);
                     
         pthread_mutex_lock(&mutex_lista_cpus);
         pthread_mutex_lock(&mutex_asignaciones);
@@ -437,9 +453,11 @@ void* planificador_largo_plazo(void* arg) {
         pthread_mutex_unlock(&mutex_lista_cpus);
 
                 } else {
+                    log_info(logger_kernel, "[DEBUG LARGO PLAZO] NO hay memoria disponible para PID=%d (memoria requerida: %d)", p->pid, p->memoria_requerida);
                     pthread_mutex_unlock(&mutex_cola_new);
                 }
             } else {
+                log_info(logger_kernel, "[DEBUG LARGO PLAZO] Cola NEW está vacía");
                 pthread_mutex_unlock(&mutex_cola_new);
             }
         }
@@ -528,8 +546,39 @@ void* planificador_corto_plazo(void* arg) {
         pthread_mutex_lock(&mutex_cola_ready);
         pcb* p = NULL;
 
+        // Debug: mostrar cola READY antes de tomar proceso
+        log_info(logger_kernel, "[DEBUG] Planificador despertó. Cola READY:");
+        for (int i = 0; i < list_size(cola_ready); i++) {
+            pcb* proceso_debug = list_get(cola_ready, i);
+            log_info(logger_kernel, "[DEBUG] - Posición %d: PID=%d", i, proceso_debug->pid);
+        }
+
         if (strcmp(config_kernel_global.ALGORITMO_CORTO_PLAZO, "FIFO") == 0) {
+            // POLÍTICA DE YIELD JUSTO: Si hay muchos procesos en READY, verificar si el primero 
+            // es un proceso que acaba de hacer INIT_PROC (para darle chance a los hijos)
+            if (list_size(cola_ready) > 1) {
+                pcb* primer_proceso = list_get(cola_ready, 0);
+                
+                // Verificar si hay procesos con PID más alto (hijos) esperando
+                bool hay_hijos_esperando = false;
+                for (int i = 1; i < list_size(cola_ready); i++) {
+                    pcb* proceso_check = list_get(cola_ready, i);
+                    if (proceso_check->pid > primer_proceso->pid) {
+                        hay_hijos_esperando = true;
+                        break;
+                    }
+                }
+                
+                // Si el primer proceso es un "padre" y hay hijos esperando, rotar la cola una vez
+                if (hay_hijos_esperando && primer_proceso->pid == 0) {
+                    log_info(logger_kernel, "[DEBUG] YIELD: PID=0 rotado para dar oportunidad a procesos hijos");
+                    pcb* proceso_rotado = list_remove(cola_ready, 0);
+                    list_add(cola_ready, proceso_rotado); // Mover al final
+                }
+            }
+            
             p = list_remove(cola_ready, 0);
+            if (p) log_info(logger_kernel, "[DEBUG] Planificador FIFO tomó PID=%d", p->pid);
 
         } else if (strcmp(config_kernel_global.ALGORITMO_CORTO_PLAZO, "SJF") == 0 ||
                     strcmp(config_kernel_global.ALGORITMO_CORTO_PLAZO, "SRT") == 0) {
@@ -822,9 +871,77 @@ void* atender_dispatch(void* ptr_socket) {
                         int tamanio = atoi(partes[2]);
                         crear_nuevo_proceso(archivo, tamanio);
 
-                        pthread_mutex_lock(&mutex_cola_exec);
-                        list_add(cola_exec, p);
-                        pthread_mutex_unlock(&mutex_cola_exec);
+                        // IMPORTANTE: Para INIT_PROC, liberar COMPLETAMENTE la CPU y asignación
+                        // Esto garantiza que otros procesos puedan ejecutar antes de que este proceso continúe
+                        
+                        pthread_mutex_lock(&mutex_lista_cpus);
+                        pthread_mutex_lock(&mutex_asignaciones);
+
+                        // Buscar y eliminar la asignación actual
+                        for (int i = 0; i < list_size(asignaciones_cpu); i++) {
+                            asignacion_cpu_proceso* asignacion = list_get(asignaciones_cpu, i);
+                            if (asignacion->pid == p->pid) {
+                                // Liberar la CPU
+                                for (int j = 0; j < list_size(lista_cpus); j++) {
+                                    cpu_conexion* cpu = list_get(lista_cpus, j);
+                                    if (cpu->id_cpu == asignacion->id_cpu) {
+                                        cpu->ocupada = false;
+                                        log_info(logger_kernel, "[DEBUG] CPU %d completamente liberada después de INIT_PROC (PID=%d)", cpu->id_cpu, p->pid);
+                                        break;
+                                    }
+                                }
+                                // ELIMINAR completamente la asignación para forzar reasignación
+                                list_remove(asignaciones_cpu, i);
+                                free(asignacion);
+                                log_info(logger_kernel, "[DEBUG] Asignación CPU completamente eliminada para PID=%d después de INIT_PROC", p->pid);
+                                break;
+                            }
+                        }
+
+                        pthread_mutex_unlock(&mutex_asignaciones);
+                        pthread_mutex_unlock(&mutex_lista_cpus);
+
+                        // ESTRATEGIA DE YIELD: Dar oportunidad a procesos hijos
+                        // Primero notificar al planificador para que tome los procesos hijos que están en READY
+                        int procesos_hijos_en_ready = 0;
+                        pthread_mutex_lock(&mutex_cola_ready);
+                        for (int i = 0; i < list_size(cola_ready); i++) {
+                            pcb* proceso_check = list_get(cola_ready, i);
+                            if (proceso_check->pid != p->pid) {
+                                procesos_hijos_en_ready++;
+                            }
+                        }
+                        pthread_mutex_unlock(&mutex_cola_ready);
+
+                        // Si hay procesos hijos esperando, usar un delay para darles oportunidad
+                        if (procesos_hijos_en_ready > 0) {
+                            log_info(logger_kernel, "[DEBUG] Hay %d procesos hijos en READY. PID=%d esperará un poco antes de volver", procesos_hijos_en_ready, p->pid);
+                            
+                            // Pequeña espera para dar oportunidad a otros procesos
+                            usleep(1000); // 1ms de espera
+                        }
+
+                        // El proceso debe ir a READY y competir nuevamente por CPU
+                        pthread_mutex_lock(&mutex_cola_ready);
+                        
+                        // Agregar al FINAL de READY para dar oportunidad a otros procesos
+                        list_add(cola_ready, p);  
+                        log_info(logger_kernel, "[DEBUG] PID=%d agregado al FINAL de READY después de INIT_PROC (cola size: %d)", p->pid, list_size(cola_ready));
+                        
+                        cambiar_estado(p, READY);
+                        
+                        // Debug: mostrar orden completo de la cola READY
+                        log_info(logger_kernel, "[DEBUG] === Cola READY después de INIT_PROC ===");
+                        for (int i = 0; i < list_size(cola_ready); i++) {
+                            pcb* proceso_debug = list_get(cola_ready, i);
+                            log_info(logger_kernel, "[DEBUG] - Posición %d: PID=%d (estado: %s)", i, proceso_debug->pid, estado_to_string(proceso_debug->estado_actual));
+                        }
+                        log_info(logger_kernel, "[DEBUG] ===================================");
+                        
+                        pthread_mutex_unlock(&mutex_cola_ready);
+                        
+                        // Notificar que hay proceso en READY (CPU ya liberada)
+                        sem_post(&sem_procesos_en_ready);
                     }
 
                     string_array_destroy(partes);
@@ -979,6 +1096,28 @@ t_dispositivo_io* buscar_dispositivo_io(char* nombre) {
 
 // Bloquea el proceso por IO y lo agrega a la cola BLOCKED (si esta ocupado lo manda a una lista de espera de ese io, si no le manda pid y sleepingtime)
 void bloquear_por_io(pcb* p, t_dispositivo_io* disp, int tiempo) {
+
+    // Liberar la CPU inmediatamente cuando el proceso se bloquea
+    pthread_mutex_lock(&mutex_lista_cpus);
+    pthread_mutex_lock(&mutex_asignaciones);
+
+    for (int i = 0; i < list_size(asignaciones_cpu); i++) {
+        asignacion_cpu_proceso* asignacion = list_get(asignaciones_cpu, i);
+        if (asignacion->pid == p->pid) {
+            for (int j = 0; j < list_size(lista_cpus); j++) {
+                cpu_conexion* cpu = list_get(lista_cpus, j);
+                if (cpu->id_cpu == asignacion->id_cpu) {
+                    cpu->ocupada = false;
+                    log_info(logger_kernel, "[DEBUG] CPU %d liberada (PID %d se bloquea por IO)", cpu->id_cpu, p->pid);
+                    break;
+                }
+            }
+            break;
+        }
+    }
+
+    pthread_mutex_unlock(&mutex_asignaciones);
+    pthread_mutex_unlock(&mutex_lista_cpus);
 
     // Mover el proceso a BLOCKED
     pthread_mutex_lock(&mutex_cola_blocked);
@@ -1214,21 +1353,28 @@ void crear_nuevo_proceso(char* archivo, int tamanio) {
     pid = contador_pid++;
     pthread_mutex_unlock(&mutex_pid);
 
+    log_info(logger_kernel, "[DEBUG CREAR PROCESO] Intentando crear proceso PID=%d con archivo='%s' y tamaño=%d", pid, archivo, tamanio);
+
     //enviar_proceso_a_memoria(pid, tamanio, archivo);
     if (!enviar_proceso_a_memoria(pid, tamanio, archivo)) {
         log_error(logger_kernel, "Fallo al enviar proceso a Memoria, no se crea el PCB.");
         return;
     }
 
+    log_info(logger_kernel, "[DEBUG CREAR PROCESO] Memoria aceptó el proceso PID=%d, creando PCB", pid);
+
     pcb* nuevo = crear_pcb(pid);
     nuevo->memoria_requerida = tamanio;
 
     pthread_mutex_lock(&mutex_cola_new);
     list_add(cola_new, nuevo);
+    int tamanio_cola_new = list_size(cola_new);
     pthread_mutex_unlock(&mutex_cola_new);
 
     sem_post(&sem_procesos_en_new_o_suspended_ready);
+    
     log_info(logger_kernel, "## (%d) - INIT_PROC: Nuevo proceso con archivo '%s' y tamaño %d", nuevo->pid, archivo, tamanio);
+    log_info(logger_kernel, "[DEBUG CREAR PROCESO] Proceso PID=%d agregado a cola NEW (tamaño actual: %d). Semáforo NEW notificado.", pid, tamanio_cola_new);
 }
 
 
@@ -1568,5 +1714,9 @@ void enviar_interrupcion_a_pid(int pid) {
 
     log_info(logger_kernel, "Interrupción enviada a CPU %d (PID=%d)", id_cpu, pid);
 
+    // Proteger el acceso a ocupada con mutex
+    pthread_mutex_lock(&mutex_lista_cpus);
     cpu->ocupada = false;
+    log_info(logger_kernel, "[DEBUG] CPU %d liberada por interrupción (PID=%d)", id_cpu, pid);
+    pthread_mutex_unlock(&mutex_lista_cpus);
 }
