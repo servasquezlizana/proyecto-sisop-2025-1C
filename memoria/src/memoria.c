@@ -7,7 +7,6 @@ t_log *logger_memoria;
 pthread_mutex_t pseudocodigo_mtx;
 void *memoria_principal;
 config_memoria config_data_memoria;
-t_dictionary* paginas_en_swap;
 t_dictionary* tablas_por_pid;
 
 
@@ -53,6 +52,7 @@ void *gestionar_hilo_cpu(void *arg)
         case ACTUALIZAR_MEM:
             recibir_actualizar_memoria(cliente_CPU, paquete);
             break;
+        case OK: break;
         }
 
         free(paquete->buffer->stream);
@@ -120,8 +120,6 @@ int main()
     t_log_level log_level = log_level_from_string(config_data_memoria.LOG_LEVEL);
     logger_memoria = log_create("memoria.log", "memoria", 1, log_level);
 
-    swap_manager = inicializar_swap();
-
     inicializar_estructuras_memoria();
     memoria_principal = malloc(config_data_memoria.TAM_MEMORIA);
 
@@ -130,11 +128,6 @@ int main()
 
     int servidor_memoria = iniciarServidorMemoria(config_data_memoria.PUERTO_ESCUCHA);
     log_info(logger_memoria, "Servidor de Memoria escuchando en puerto %d", config_data_memoria.PUERTO_ESCUCHA);
-
-    pseudocodigo = dictionary_create();
-    pthread_mutex_init(&pseudocodigo_mtx, NULL);
-    paginas_en_swap = dictionary_create();
-    tablas_por_pid = dictionary_create();
 
 
 
