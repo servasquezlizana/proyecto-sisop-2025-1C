@@ -178,4 +178,5 @@ void inicializar_marcos(int);
 void asignar_marcos_a_tabla(t_nivel_tabla*, int, int*, int);
 int obtener_marco_por_pid(int);
 int obtener_marco_libre_global(void);
+void liberar_marcos_de_pid(int);
 #endif /* UTILSMEMORIA_H_ */
