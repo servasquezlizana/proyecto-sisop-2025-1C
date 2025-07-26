@@ -68,7 +68,7 @@ void *gestionar_hilo_kernel(void *arg)
 {
     int cliente_fd = *(int *)arg;
 
-    log_info(logger_memoria, "Kernel conectado (FD=%d)", cliente_fd);
+    log_info(logger_memoria, "## Kernel Conectado - FD del socket: %d", cliente_fd);
 
     t_paquete_kernel *paquete = recibir_paquete_kernel(cliente_fd);
     if (!paquete)

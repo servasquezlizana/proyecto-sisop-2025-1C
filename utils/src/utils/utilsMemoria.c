@@ -403,7 +403,7 @@ void enviar_instruccion(int cliente_CPU, t_paquete_CPU* paquete, t_log* logger_m
 
     char* instruccion = list_get(instrucciones, pc);
 
-    log_info(logger_memoria, "## Obtener instrucción - (PID) - (%d) - Instrucción: %s", pid, instruccion);
+    log_info(logger_memoria, "## PID: %d - Obtener instrucción: %d - Instrucción: %s", pid, pc, instruccion);
 
     // Incrementar metrica
     pthread_mutex_lock(&metricas_mtx);
@@ -579,8 +579,7 @@ void inicializar_proceso(int pid, int tamanio, int cliente) {
     // Responder al cliente
     int resp = 1;
     send(cliente, &resp, sizeof(int), 0);
-    log_info(logger_memoria, "PID: %d - Proceso Creado - Tamaño: %d - Páginas: %d - Marcos asignados: %d", 
-             pid, tamanio, paginas_necesarias, asignadas);
+    log_info(logger_memoria, "## PID: %d - Proceso Creado - Tamaño: %d", pid, tamanio);
 
     free(clave);
 }
@@ -734,9 +733,9 @@ void finalizar_proceso(int pid) {
     pthread_mutex_unlock(&metricas_mtx);
     
     log_info(logger_memoria, "## PID: %d - Proceso Destruido - Métricas - Acc.T.Pag: %d; Inst.Sol.: %d; SWAP: %d; Mem.Prin.: %d; Lec.Mem.: %d; Esc.Mem.: %d",
-             pid, metricas->accesos_tablas_paginas, metricas->instrucciones_solicitadas,
-             metricas->bajadas_a_swap, metricas->subidas_a_memoria,
-             metricas->lecturas_memoria, metricas->escrituras_memoria);
+         pid, metricas->accesos_tablas_paginas, metricas->instrucciones_solicitadas,
+         metricas->bajadas_a_swap, metricas->subidas_a_memoria,
+         metricas->lecturas_memoria, metricas->escrituras_memoria);
 
     free(metricas);
 
@@ -824,8 +823,7 @@ void recibir_lectura_memoria(int socket, t_paquete_CPU* paquete) {
     memcpy(contenido, memoria_principal + direccion_fisica, tamanio);
     contenido[tamanio] = '\0';
 
-    log_info(logger_memoria, "## Lectura Memoria - PID: %d - DF: %d - Tamaño: %d - Contenido: %s",
-             pid, direccion_fisica, tamanio, contenido);
+    log_info(logger_memoria, "## PID: %d - Lectura - Dir. Física: %d - Tamaño: %d", pid, direccion_fisica, tamanio);
 
     // Enviar a CPU
     enviar_paquete_instruccion(socket, contenido, R_MEM, logger_memoria, config_data_memoria.RETARDO_MEMORIA);
@@ -900,8 +898,7 @@ void recibir_escritura_memoria(int socket, t_paquete_CPU* paquete) {
     pthread_mutex_unlock(&metricas_mtx);
 
     free(pid_str);
-    log_info(logger_memoria, "## Escritura Memoria - PID: %d - Marco: %d - Despl: %d - Tam: %d - Contenido: %s",
-             pid, marco, desplazamiento_memoria, tamanio_len, contenido);
+    log_info(logger_memoria, "## PID: %d - Escritura - Dir. Física: %d - Tamaño: %d", pid, direccion_fisica, tamanio_len);
 
     // Enviar OK
     char* ok = strdup("OK");
@@ -1218,11 +1215,9 @@ void dump_memoria(t_paquete_kernel* paquete, int cliente_kernel) {
     memcpy(&tamanio, paquete->buffer->stream + desplazamiento, sizeof(int));
     desplazamiento += sizeof(int);
 
-    log_info(logger_memoria, "======== MEMORY DUMP ========");
-
     pthread_mutex_lock(&tabla_mxt);
 
-    log_info(logger_memoria, "Pid: %d y Tamaño %d", pid, tamanio);
+    log_info(logger_memoria, "## PID: %d - Memory Dump solicitado", pid);
 
     dump_proceso(pid);
     pthread_mutex_unlock(&tabla_mxt);
