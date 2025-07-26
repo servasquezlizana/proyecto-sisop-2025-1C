@@ -747,8 +747,8 @@ void finalizar_proceso(int pid) {
         return;
     }
 
-    liberar_tabla_nivel(tabla);
-
+    eliminar_tabla_paginas(pid);
+    liberar_marcos_de_pid(pid);
     liberar_paginas_swap(pid);
 
     if (instrucciones) list_destroy_and_destroy_elements(instrucciones, free);
