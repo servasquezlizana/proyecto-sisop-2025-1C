@@ -462,7 +462,7 @@ void liberar_tabla_nivel(t_nivel_tabla* tabla) {
         for (int i = 0; i < list_size(tabla->contenido.entradas_pagina); i++) {
             t_entrada_pagina* entrada = list_get(tabla->contenido.entradas_pagina, i);
             if (entrada->marco != -1) {
-                marcos_libres[entrada->marco] = false;
+                marcos_libres[entrada->marco] = true;
             }
             free(entrada);
         }
@@ -484,7 +484,7 @@ void eliminar_tabla_paginas(int pid) {
 
     // Buscar y quitar el proceso del diccionario
     pthread_mutex_lock(&tabla_mxt);
-    Proceso* proceso = dictionary_remove(tablas_por_proceso, pid_str);
+    t_nivel_tabla* proceso = dictionary_remove(tablas_por_proceso, pid_str);
     pthread_mutex_unlock(&tabla_mxt);
     free(pid_str);
 
@@ -495,10 +495,7 @@ void eliminar_tabla_paginas(int pid) {
     }
 
     // Liberar la tabla de páginas recursivamente
-    liberar_tabla_nivel(proceso->tabla_paginas);
-
-    // Liberar la estructura del proceso
-    free(proceso);
+    liberar_tabla_nivel(proceso);
 
     log_info(logger_memoria, "Estructura de paginación liberada para el proceso PID %d", pid);
 }
@@ -721,10 +718,8 @@ void* cargar_pagina_desde_swap(int pid, int nro_pagina) {
 void finalizar_proceso(int pid) {
     char* clave = string_itoa(pid);
     
-    pthread_mutex_lock(&tabla_mxt);
-    t_nivel_tabla* tabla = dictionary_remove(tablas_por_proceso, clave);
-    pthread_mutex_unlock(&tabla_mxt);
-    
+    eliminar_tabla_paginas(pid);
+
     pthread_mutex_lock(&pseudocodigo_mtx);
     t_list* instrucciones = dictionary_remove(pseudocodigo, clave);
     pthread_mutex_unlock(&pseudocodigo_mtx);
@@ -742,19 +737,12 @@ void finalizar_proceso(int pid) {
 
     free(clave);
 
-    if (!tabla) {
-        log_error(logger_memoria, "PID %d no encontrado en tablas_por_proceso", pid);
-        return;
-    }
-
-    eliminar_tabla_paginas(pid);
+    
     liberar_marcos_de_pid(pid);
     liberar_paginas_swap(pid);
 
     if (instrucciones) list_destroy_and_destroy_elements(instrucciones, free);
     log_info(logger_memoria, "PID %d finalizado y memoria liberada", pid);
-
-
 }
 
 void procesar_finalizacion_proceso(t_paquete_kernel* paquete, int cliente) {
