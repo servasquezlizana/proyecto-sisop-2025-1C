@@ -514,17 +514,20 @@ void asignar_marcos_a_tabla(t_nivel_tabla* tabla, int paginas_necesarias, int* p
                     marcos_libres[m] = false; // Ocupamos el marco
                     (*paginas_asignadas)++;
 
-                    //pthread_mutex_lock(&marcos_mtx);
+                    
                     // Registrar el marco en marcos_por_pid
+                    pthread_mutex_lock(&marcos_mtx);
                     t_list *lista_marcos = dictionary_get(marcos_por_pid, pid_str);
+                    pthread_mutex_unlock(&marcos_mtx);
                     if (!lista_marcos) {
                         lista_marcos = list_create();
+                        pthread_mutex_lock(&marcos_mtx);
                         dictionary_put(marcos_por_pid, pid_str, lista_marcos);
+                        pthread_mutex_unlock(&marcos_mtx);
                     }
                     int *marco_ptr = malloc(sizeof(int));
                     *marco_ptr = m;
                     list_add(lista_marcos, marco_ptr);
-                    //pthread_mutex_unlock(&marcos_mtx);
                     break;
                 }
             }
@@ -1389,11 +1392,15 @@ int obtener_marco_por_pid(int pid) {
     }
 
     char *pid_str = string_itoa(pid);
+    pthread_mutex_lock(&marcos_mtx);
     t_list *lista_marcos = dictionary_get(marcos_por_pid, pid_str);
+    pthread_mutex_unlock(&marcos_mtx);
 
     if (!lista_marcos) {
         lista_marcos = list_create();
+        pthread_mutex_lock(&marcos_mtx);
         dictionary_put(marcos_por_pid, pid_str, lista_marcos);
+        pthread_mutex_unlock(&marcos_mtx);
     }
 
     int *marco_ptr = malloc(sizeof(int));
@@ -1405,8 +1412,9 @@ int obtener_marco_por_pid(int pid) {
 }
 void liberar_marcos_de_pid(int pid) {
     char *pid_str = string_itoa(pid);
+    pthread_mutex_lock(&marcos_mtx);
     t_list *lista_marcos = dictionary_remove(marcos_por_pid, pid_str);
-
+    pthread_mutex_unlock(&marcos_mtx);
     if (!lista_marcos) {
         free(pid_str);
         return;
