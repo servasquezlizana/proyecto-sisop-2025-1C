@@ -114,23 +114,20 @@ typedef struct {
 } t_pagina_swap;
 
 extern t_list* paginas_en_swap;
-extern t_list* lista_tablas_de_paginas;
 extern t_dictionary* tablas_por_proceso;  
 extern pthread_mutex_t tabla_mxt;
-extern pthread_mutex_t id_tabla_mxt;
 extern t_dictionary* pseudocodigo;
 extern t_log* logger_memoria;
 extern pthread_mutex_t pseudocodigo_mtx;
 extern config_memoria config_data_memoria;
-extern int contador_id_tabla;
 extern t_dictionary *marcos_por_pid;     // Diccionario PID → lista de marcos asignados
 extern bool* marcos_libres; // Bitmap de marcos
 extern int total_marcos;
 extern void* memoria_principal;
 extern t_dictionary* metricas_por_pid; // clave = string del PID, valor = t_metricas_proceso*
 extern pthread_mutex_t metricas_mtx;
+extern pthread_mutex_t marcos_mtx;
 extern t_swap_manager* swap;
-extern t_dictionary* tablas_por_pid;
 
 
 config_memoria inicializarConfiguracionMemoria(void);
@@ -145,7 +142,6 @@ void inicializar_metricas(int);
 void inicializar_estructuras_memoria();
 void procesar_creacion_proceso(t_paquete_kernel*, int);
 char* deserializar_crear_proceso(t_buffer*, int*, int*);
-int generar_id_tabla();
 t_nivel_tabla* crear_tabla_nivel(int, int*, int);
 void inicializar_proceso(int, int, int);
 void suspender_proceso(int, t_nivel_tabla*); // Ya incluida
@@ -176,7 +172,6 @@ void procesar_disponibilidad_memoria(t_paquete_kernel*, int);
 void finalizar_memoria(void);
 t_swap_manager* inicializar_swap(void);
 t_entrada_pagina* buscar_entrada_pagina(int, char**);
-t_nivel_tabla* buscar_tabla_hoja(int);
 void finalizar_swap(void);
 void guardar_pagina_en_swap(int,int,void*);
 void* cargar_pagina_desde_swap(int, int);

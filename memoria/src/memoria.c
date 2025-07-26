@@ -7,7 +7,6 @@ t_log *logger_memoria;
 pthread_mutex_t pseudocodigo_mtx;
 void *memoria_principal;
 config_memoria config_data_memoria;
-t_dictionary* tablas_por_pid;
 
 
 
@@ -121,10 +120,6 @@ int main()
     logger_memoria = log_create("memoria.log", "memoria", 1, log_level);
 
     inicializar_estructuras_memoria();
-    memoria_principal = malloc(config_data_memoria.TAM_MEMORIA);
-
-    int cantidad_marcos = config_data_memoria.TAM_MEMORIA / config_data_memoria.TAM_PAGINA;
-    marcos_libres = calloc(cantidad_marcos, sizeof(bool)); // Todos los marcos comienzan como libres (false)
 
     int servidor_memoria = iniciarServidorMemoria(config_data_memoria.PUERTO_ESCUCHA);
     log_info(logger_memoria, "Servidor de Memoria escuchando en puerto %d", config_data_memoria.PUERTO_ESCUCHA);
