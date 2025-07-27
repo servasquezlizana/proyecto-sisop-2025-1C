@@ -667,16 +667,32 @@ void* planificador_corto_plazo(void* arg) {
             }
             pthread_mutex_unlock(&mutex_cola_exec);
         }
-
-        // Agregar a EXEC y enviar a CPU
+        // Verificar CPU libre antes de pasar a EXEC
+        int cpu_libre = -1;
+        pthread_mutex_lock(&mutex_lista_cpus);
+        for (int i = 0; i < list_size(lista_cpus); i++) {
+            cpu_conexion* cpu = list_get(lista_cpus, i);
+            if (!cpu->ocupada) {
+                cpu_libre = cpu->id_cpu;
+                break;
+            }
+        }
+        pthread_mutex_unlock(&mutex_lista_cpus);
+        if (cpu_libre == -1) {
+            // No hay CPU libre, devolver el proceso a READY
+            pthread_mutex_lock(&mutex_cola_ready);
+            list_add_in_index(cola_ready, 0, p);
+            log_info(logger_kernel, "[DEBUG] No hay CPU libre, PID=%d permanece en READY", p->pid);
+            pthread_mutex_unlock(&mutex_cola_ready);
+            continue;
+        }
+        // Ahora sí, pasar a EXEC y despachar
         pthread_mutex_lock(&mutex_cola_exec);
         list_add(cola_exec, p);
         cambiar_estado(p, EXEC);
         pthread_mutex_unlock(&mutex_cola_exec);
-
         enviar_a_cpu(p);
     }
-
     return NULL;
 }
 
