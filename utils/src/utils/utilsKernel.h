@@ -298,8 +298,15 @@ extern pthread_mutex_t mutex_asignaciones;
 // Envío de interrupción a un proceso por PID
 void enviar_interrupcion_a_pid(int pid);
 
+// Funciones auxiliares para liberación de CPU
+void liberar_cpu_de_proceso(int pid);
+void liberar_cpu_y_asignacion_de_proceso(int pid);
+
 // FUNCIÓN DE LIMPIEZA
 // Libera toda la memoria al finalizar el programa (para evitar memory leaks)
 void limpiar_memoria_kernel();
+
+// Función de debug
+void debug_mostrar_estado_colas();
 
 #endif /* UTILS_KERNEL_H_ */
