@@ -896,7 +896,7 @@ void* atender_dispatch(void* ptr_socket) {
                         imprimir_metricas(p);
                         notificar_finalizacion_a_memoria(p->pid);
 
-                        // Liberar CPU y asignación para proceso terminado
+                        //Liberar CPU y asignación para proceso terminado
                         liberar_cpu_y_asignacion_de_proceso(p->pid);
                         
                         // Debug: mostrar estado después de terminar proceso
@@ -909,7 +909,7 @@ void* atender_dispatch(void* ptr_socket) {
                         // IMPORTANTE: Para INIT_PROC, liberar COMPLETAMENTE la CPU y asignación
                         // Esto garantiza que otros procesos puedan ejecutar antes de que este proceso continúe
                         
-                        liberar_cpu_de_proceso(p->pid);
+                        //liberar_cpu_de_proceso(p->pid);
 
                         // ESTRATEGIA DE YIELD: Dar oportunidad a procesos hijos
                         // Primero notificar al planificador para que tome los procesos hijos que están en READY
