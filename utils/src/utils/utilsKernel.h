@@ -161,6 +161,9 @@ extern sem_t sem_procesos_en_ready;
 extern sem_t sem_procesos_en_ready;
 extern sem_t sem_procesos_en_blocked;
 
+// Semáforo para CPUs disponibles
+extern sem_t sem_cpus_disponibles;
+
 // SOCKETS Y CONTADORES 
 
 // Sockets globales para comunicación
