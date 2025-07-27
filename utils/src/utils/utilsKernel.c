@@ -1165,9 +1165,14 @@ void bloquear_por_io(pcb* p, t_dispositivo_io* disp, int tiempo) {
         
     } else {
         // El dispositivo está ocupado, encolamos el proceso
+        // Remover el proceso de BLOCKED temporalmente mientras espera en la cola del dispositivo
+        pthread_mutex_lock(&mutex_cola_blocked);
+        buscar_y_remover_de_lista_por_pid(cola_blocked, p->pid);
+        pthread_mutex_unlock(&mutex_cola_blocked);
+        
         p->tiempo_io = tiempo;
         list_add(disp->cola_espera, p);
-        log_info(logger_kernel, "## (%d) - Dispositivo '%s' ocupado. Proceso encolado esperando", p->pid, disp->nombre);
+        log_info(logger_kernel, "## (%d) - Dispositivo '%s' ocupado. Proceso encolado esperando (removido temporalmente de BLOCKED)", p->pid, disp->nombre);
     }
 }
 
@@ -1252,7 +1257,27 @@ void* hilo_esperar_respuesta_io(void* args) {
         disp->ocupado = true; //dispositivo ocupado
 
         // Enviar a IO 
-        enviar_a_io(disp, siguiente);
+        bool envio_exitoso = enviar_a_io(disp, siguiente);
+        
+        if (envio_exitoso) {
+            // Agregar el proceso a la cola BLOCKED del kernel para que pueda ser replanificado
+            pthread_mutex_lock(&mutex_cola_blocked);
+            cambiar_estado(siguiente, BLOCKED);
+            list_add(cola_blocked, siguiente);
+            pthread_mutex_unlock(&mutex_cola_blocked);
+            log_info(logger_kernel, "Proceso PID %d agregado a cola BLOCKED tras ser enviado a dispositivo %s", siguiente->pid, disp->nombre);
+        } else {
+            // Si falló el envío, mover el proceso a EXIT
+            pthread_mutex_lock(&mutex_cola_exit);
+            cambiar_estado(siguiente, EXIT);
+            list_add(cola_exit, siguiente);
+            pthread_mutex_unlock(&mutex_cola_exit);
+            log_error(logger_kernel, "Fallo al enviar proceso PID %d a dispositivo %s, movido a EXIT", siguiente->pid, disp->nombre);
+            imprimir_metricas(siguiente);
+            notificar_finalizacion_a_memoria(siguiente->pid);
+            disp->ocupado = false; // liberar dispositivo si falló el envío
+            return NULL;
+        }
 
         // Crear nuevo hilo detach que espere la respuesta de fin de io
         t_args_io* nuevos_datos = malloc(sizeof(t_args_io));
