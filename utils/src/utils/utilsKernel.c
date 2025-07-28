@@ -469,17 +469,16 @@ void* planificador_largo_plazo(void* arg) {
                 list_remove(cola_suspended_ready, 0);
                 pthread_mutex_unlock(&mutex_cola_suspended_ready);
                 pthread_mutex_lock(&mutex_cola_ready);
-                memoria_disponible(p->pid, p->memoria_requerida);
+                //memoria_disponible(p->pid, p->memoria_requerida); 
                 desuspender_proceso_en_memoria(p->pid, p->memoria_requerida);
                 mover_proceso(NULL, cola_ready, p, READY);
                 verificar_desalojo_srt(p);
                 pthread_mutex_unlock(&mutex_cola_ready);
                 sem_post(&sem_procesos_en_ready);
-                
-                // NO liberar CPU aquí, solo cuando termina el proceso
 
                 pthread_mutex_lock(&mutex_cola_suspended_ready);
             } else {
+                // espera que haya otro sem_post
                 break;
             }
         }
@@ -504,15 +503,12 @@ void* planificador_largo_plazo(void* arg) {
                     pthread_mutex_lock(&mutex_cola_ready);
                     mover_proceso(NULL, cola_ready, p, READY);
                     int tamanio_cola_ready_despues = list_size(cola_ready);
-                    log_info(logger_kernel, "[DEBUG LARGO PLAZO] Proceso PID=%d movido de NEW a READY. Cola NEW: %d, Cola READY: %d", 
-                            p->pid, tamanio_cola_new_despues, tamanio_cola_ready_despues);
+                    log_info(logger_kernel, "[DEBUG LARGO PLAZO] Proceso PID=%d movido de NEW a READY. Cola NEW: %d, Cola READY: %d", p->pid, tamanio_cola_new_despues, tamanio_cola_ready_despues);
                     
                     verificar_desalojo_srt(p);
                     pthread_mutex_unlock(&mutex_cola_ready);
                     sem_post(&sem_procesos_en_ready);
                     log_info(logger_kernel, "[DEBUG LARGO PLAZO] Semáforo READY notificado para PID=%d", p->pid);
-                    
-                    // NO liberar CPU aquí, solo cuando termina el proceso
 
                 } else {
                     log_info(logger_kernel, "[DEBUG LARGO PLAZO] NO hay memoria disponible para PID=%d (memoria requerida: %d)", p->pid, p->memoria_requerida);
@@ -540,6 +536,7 @@ void* planificador_largo_plazo(void* arg) {
                 }
                 if (pcb_min == NULL)
                     break;
+                log_debug(logger_kernel, "proceso mas chico es %d", pcb_min->pid);
                 list_remove(cola_new, index_min);
                 pthread_mutex_unlock(&mutex_cola_new);
 
@@ -548,8 +545,6 @@ void* planificador_largo_plazo(void* arg) {
                 verificar_desalojo_srt(pcb_min);
                 pthread_mutex_unlock(&mutex_cola_ready);
                 sem_post(&sem_procesos_en_ready);
-                
-                // NO liberar CPU aquí, solo cuando termina el proceso
 
                 pthread_mutex_lock(&mutex_cola_new); //volver a tomarlo para otro ciclo
             }
@@ -851,8 +846,8 @@ void* atender_dispatch(void* ptr_socket) {
                             cambiar_estado(p, EXIT);
                             pthread_mutex_unlock(&mutex_cola_exit);
                             liberar_cpu_y_asignacion_de_proceso(p->pid);
-                            notificar_finalizacion_a_memoria(p->pid);
                             imprimir_metricas(p);
+                            notificar_finalizacion_a_memoria(p->pid);
                             
                         } else {
                             bloquear_por_io(p, dispositivo_io, tiempo);
@@ -866,8 +861,8 @@ void* atender_dispatch(void* ptr_socket) {
                             cambiar_estado(p, EXIT);
                             pthread_mutex_unlock(&mutex_cola_exit);
 
-                            notificar_finalizacion_a_memoria(p->pid);
                             imprimir_metricas(p);
+                            notificar_finalizacion_a_memoria(p->pid);
                         } else {
                             pthread_mutex_lock(&mutex_cola_ready);
                             list_add(cola_ready, p);
@@ -887,10 +882,8 @@ void* atender_dispatch(void* ptr_socket) {
                         pthread_mutex_unlock(&mutex_cola_exit);
 
                         imprimir_metricas(p);
-                        notificar_finalizacion_a_memoria(p->pid);
-
-                        //Liberar CPU y asignación para proceso terminado
                         liberar_cpu_y_asignacion_de_proceso(p->pid);
+                        notificar_finalizacion_a_memoria(p->pid);
                         
                         // Debug: mostrar estado después de terminar proceso
                         debug_mostrar_estado_colas();
@@ -1524,6 +1517,8 @@ void notificar_finalizacion_a_memoria(int pid) {
         log_error(logger_kernel, "Error: Memoria no pudo finalizar el proceso PID: %d", pid);
     } else {
         log_info(logger_kernel, "Proceso PID %d finalizado correctamente en Memoria", pid);
+        //aca deberiamos hacer free(p) ?
+        sem_post(&sem_procesos_en_new_o_suspended_ready); //ya que hay mas memoria disponible
     }
 
     close(conexion);
