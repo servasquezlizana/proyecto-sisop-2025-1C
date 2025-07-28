@@ -850,7 +850,7 @@ void* atender_dispatch(void* ptr_socket) {
                             list_add(cola_exit, p);
                             cambiar_estado(p, EXIT);
                             pthread_mutex_unlock(&mutex_cola_exit);
-
+                            liberar_cpu_y_asignacion_de_proceso(p->pid);
                             notificar_finalizacion_a_memoria(p->pid);
                             imprimir_metricas(p);
                             
