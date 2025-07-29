@@ -161,6 +161,9 @@ extern sem_t sem_procesos_en_ready;
 extern sem_t sem_procesos_en_ready;
 extern sem_t sem_procesos_en_blocked;
 
+// Semáforo para CPUs disponibles
+extern sem_t sem_cpus_disponibles;
+
 // SOCKETS Y CONTADORES 
 
 // Sockets globales para comunicación
@@ -241,20 +244,23 @@ char* obtener_instruccion(pcb* p, int linea);
 void inicializar_lista_dispositivos_io();
 void inicializar_lista_mutex_dispositivos_io();
 void destruir_lista_y_mutex_dispositivos_io();
+void liberar_dispositivo_io(void* disp_void);
 
 // Utilidades para dispositivos IO
 int socket_de_dispositivo(char* nombre);
 char* recibir_mensaje_de_io(int socket_cliente, t_log * unLogger);
 void* hilo_esperar_respuesta_io(void* args);
-void test_syscall_io_manual();
-t_dispositivo_io* buscar_dispositivo_io(char* nombre);
 void replanificar_por_fin_de_io(int pid_recibido);
 bool enviar_a_io(t_dispositivo_io* disp, pcb* proceso);
 pcb* buscar_pcb_por_pid(t_list* lista, int pid);
-
-
+void eliminar_dispositivo_io(t_dispositivo_io* disp);
+t_dispositivo_io* buscar_otro_dispositivo_io_optimo(char* nombre, int socket_excluido);
+void transferir_cola_espera(t_dispositivo_io* origen, t_dispositivo_io* destino);
+void logear_cola_espera(t_dispositivo_io* disp, t_log* logger);
 bool existe_io(char* nombre);
 void bloquear_por_io(pcb* p, t_dispositivo_io* disp, int tiempo);
+void activar_dispositivo_io(t_dispositivo_io* disp);
+t_dispositivo_io* buscar_mejor_dispositivo_io(char* nombre);
 
 // Creación y gestión de procesos
 void crear_nuevo_proceso(char* archivo, int tamanio);
@@ -298,8 +304,15 @@ extern pthread_mutex_t mutex_asignaciones;
 // Envío de interrupción a un proceso por PID
 void enviar_interrupcion_a_pid(int pid);
 
+// Funciones auxiliares para liberación de CPU
+void liberar_cpu_de_proceso(int pid);
+void liberar_cpu_y_asignacion_de_proceso(int pid);
+
 // FUNCIÓN DE LIMPIEZA
 // Libera toda la memoria al finalizar el programa (para evitar memory leaks)
 void limpiar_memoria_kernel();
+
+// Función de debug
+void debug_mostrar_estado_colas();
 
 #endif /* UTILS_KERNEL_H_ */
