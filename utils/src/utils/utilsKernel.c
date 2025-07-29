@@ -732,27 +732,36 @@ void* planificador_mediano_plazo(void* arg) {
         
         // Verificar si hay procesos en SUSPENDED_READY que puedan pasar a READY
         pthread_mutex_lock(&mutex_cola_suspended_ready);
-        for (int i = 0; i < list_size(cola_suspended_ready); i++) {
-            pcb* p = list_get(cola_suspended_ready, i);
-            if (memoria_disponible(p->pid, p->memoria_requerida)) {
-                list_remove(cola_suspended_ready, i);
-                pthread_mutex_unlock(&mutex_cola_suspended_ready);
-                
-                // Desuspender proceso en memoria
-                desuspender_proceso_en_memoria(p->pid, p->memoria_requerida);
-                
-                pthread_mutex_lock(&mutex_cola_ready);
-                mover_proceso(NULL, cola_ready, p, READY);
-                pthread_mutex_unlock(&mutex_cola_ready);
-                sem_post(&sem_procesos_en_ready);
-                
-                log_info(logger_kernel, "## (%d) Pasa del estado SUSPENDED_READY al estado READY", p->pid);
-                
-                pthread_mutex_lock(&mutex_cola_suspended_ready);
-                i--;
+        if (list_is_empty(cola_suspended_ready)) {
+            pthread_mutex_unlock(&mutex_cola_suspended_ready);
+        } else {
+            for (int i = 0; i < list_size(cola_suspended_ready); i++) {
+                pcb* p = list_get(cola_suspended_ready, i);
+                if (memoria_disponible(p->pid, p->memoria_requerida)) {
+                    list_remove(cola_suspended_ready, i);
+                    pthread_mutex_unlock(&mutex_cola_suspended_ready);
+                    
+                    // Intentar desuspender proceso en memoria
+                    if (desuspender_proceso_en_memoria(p->pid, p->memoria_requerida)) {
+                        pthread_mutex_lock(&mutex_cola_ready);
+                        mover_proceso(NULL, cola_ready, p, READY);
+                        pthread_mutex_unlock(&mutex_cola_ready);
+                        sem_post(&sem_procesos_en_ready);
+                    } else {
+                        // Si no se pudo desuspender, volver a SUSPENDED_READY
+                        log_warning(logger_kernel, "No se pudo desuspender PID=%d, volviendo a SUSPENDED_READY", p->pid);
+                        pthread_mutex_lock(&mutex_cola_suspended_ready);
+                        list_add(cola_suspended_ready, p);
+                        pthread_mutex_unlock(&mutex_cola_suspended_ready);
+                        break; // Dejar de procesar si memoria no responde
+                    }
+                    
+                    pthread_mutex_lock(&mutex_cola_suspended_ready);
+                    i--;
+                }
             }
+            pthread_mutex_unlock(&mutex_cola_suspended_ready);
         }
-        pthread_mutex_unlock(&mutex_cola_suspended_ready);
         
         sleep(1);
     }
@@ -1643,11 +1652,11 @@ bool solicitar_memory_dump(int pid, int tamanio) {
 
 
 // Solicita a Memoria la desuspensión de un proceso
-void desuspender_proceso_en_memoria(int pid, int tamanio) {
+bool desuspender_proceso_en_memoria(int pid, int tamanio) {
     int conexion = crear_conexion(config_kernel_global.IP_MEMORIA, config_kernel_global.PUERTO_MEMORIA, logger_kernel, "memoria");
     if (conexion == -1) {
         log_error(logger_kernel, "Error al conectar con Memoria para desuspender proceso PID: %d", pid);
-        return;
+        return false;
     }
 
     t_paquete* paquete = crear_paquete();
@@ -1662,11 +1671,14 @@ void desuspender_proceso_en_memoria(int pid, int tamanio) {
     recv(conexion, &confirmacion, sizeof(int), MSG_WAITALL);
     if (confirmacion != 1) {
         log_error(logger_kernel, "Error: Memoria no pudo desuspender el proceso PID: %d", pid);
+        close(conexion);
+        return false;
     } else {
         log_info(logger_kernel, "Proceso PID %d desuspendido correctamente", pid);
     }
 
     close(conexion);
+    return true;
 }
 
 // Solicita a Memoria la suspensión de un proceso
