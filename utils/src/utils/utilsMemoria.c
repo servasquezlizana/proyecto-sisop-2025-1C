@@ -12,6 +12,8 @@ t_swap_manager* swap;
 t_list* paginas_en_swap;
 pthread_mutex_t marcos_mtx;
 
+
+//Realizo la lectura del config de memoria
 config_memoria inicializarConfiguracionMemoria(){
 
     t_config* memoria_config = config_create("./memoria.config");
@@ -37,6 +39,8 @@ config_memoria inicializarConfiguracionMemoria(){
     return config_data_memoria;
 };
 
+//Inicializo las estructuras de Marcos totales, Marcos libres
+// Los diccionarios y mutex de Pseudocodigo, Marcos por PID, Tablas por Proceso, Swap y Metricas por PID
 void inicializar_estructuras_memoria() {
     total_marcos = config_data_memoria.TAM_MEMORIA / config_data_memoria.TAM_PAGINA;
     marcos_libres = malloc(total_marcos * sizeof(bool));
@@ -64,6 +68,7 @@ void inicializar_estructuras_memoria() {
     memoria_principal = malloc(config_data_memoria.TAM_MEMORIA);
 }
 
+//Inicializo el servidor de memoria para que puedan conectarse Kernel y las CPUs
 int iniciarServidorMemoria(int puerto)
 {
 
@@ -86,11 +91,7 @@ getaddrinfo(NULL, string_itoa(puerto), &hints, &servinfo);
 
     setsockopt(socket_servidor, SOL_SOCKET, SO_REUSEPORT,&(int){1}, sizeof(int));
 
-    // Asociamos el socket a un puerto
-
     bind(socket_servidor, servinfo->ai_addr, servinfo->ai_addrlen);
-
-    // Escuchamos las conexiones entrantes
 
     listen(socket_servidor, SOMAXCONN);
 
@@ -100,7 +101,7 @@ getaddrinfo(NULL, string_itoa(puerto), &hints, &servinfo);
 }
 
 
-
+// Funcion que valida los handshakes recibidos de Kernel y CPU, para saber cual es el cliente que se conecta
 bool handshake_recibidos(int respuestaEsperada, int respuestaAEnviar, int fd_conexion) {
     int recibido = 0;
 
@@ -202,21 +203,18 @@ t_swap_manager* inicializar_swap() {
     swap->tam_pagina = config_data_memoria.TAM_PAGINA;
     swap->cant_frames = cantidad_marcos;
 
-    // Crear o truncar el archivo swap
     swap->archivo = fopen(config_data_memoria.PATH_SWAPFILE, "wb+");
     if (!swap->archivo) {
         log_error(logger_memoria, "No se pudo abrir o crear el archivo de swap: %s", config_data_memoria.PATH_SWAPFILE);
         exit(EXIT_FAILURE);
     }
 
-    // Inicializamos el archivo con ceros
     char *buffer_vacio = calloc(1, config_data_memoria.TAM_PAGINA);
     for (uint32_t i = 0; i < cantidad_marcos; i++)
         fwrite(buffer_vacio, config_data_memoria.TAM_PAGINA, 1, swap->archivo);
     free(buffer_vacio);
     fflush(swap->archivo);
 
-    // Inicializamos estructuras administrativas
     swap->bitmap_frames = calloc(cantidad_marcos, sizeof(bool));
     paginas_en_swap = list_create();
 
@@ -226,7 +224,7 @@ t_swap_manager* inicializar_swap() {
     return swap;
 }
 
-
+// Se le envia la configuracion iniciala a la CPU (TAM_PAGINA, ENTRADAS_POR_TABLA, CANTIDAD_NIVELES)
 void enviar_configuracion_a_cpu(int cliente_CPU) {
     int tam_pagina = config_data_memoria.TAM_PAGINA;
     int entradas_por_tabla = config_data_memoria.ENTRADAS_POR_TABLA;
@@ -258,10 +256,8 @@ void enviar_configuracion_a_cpu(int cliente_CPU) {
     desplazamiento += sizeof(int);
     memcpy(stream_a_enviar + desplazamiento, paquete->buffer->stream, paquete->buffer->size);
 
-    // Enviar
     send(cliente_CPU, stream_a_enviar, total_size, 0);
 
-    // Liberar
     free(paquete->buffer->stream);
     free(paquete->buffer);
     free(paquete);
@@ -271,6 +267,7 @@ void enviar_configuracion_a_cpu(int cliente_CPU) {
              tam_pagina, entradas_por_tabla, cantidad_niveles);
 }
 
+//Se almacena el contnido del pseudocódigo indicado por Kernel en el diccionario para luego mandarselo a CPU
 void almacenar_pseudocodigo(int pid, char* nombre_archivo) {
     t_list* lista_instrucciones = list_create();
 
@@ -311,8 +308,6 @@ void almacenar_pseudocodigo(int pid, char* nombre_archivo) {
 }
 
 
-
-
 // *Deserializar mensaje de Kernel con pseudocódigo*
 char* deserializar_crear_proceso(t_buffer* buffer, int* pid, int* tamanio) {
     int desplazamiento = 0;
@@ -333,7 +328,7 @@ char* deserializar_crear_proceso(t_buffer* buffer, int* pid, int* tamanio) {
     return pseudo_codigo;
 }
 
-// Procesar mensaje CREACION_PROCESO desde el Kernel
+// Se genera la creacion de un nuevo proceso solicitado por Kernel
 void procesar_creacion_proceso(t_paquete_kernel* paquete, int cliente) {
     int pid, tamanio;
     char* codigo = deserializar_crear_proceso(paquete->buffer, &pid, &tamanio);
@@ -342,6 +337,7 @@ void procesar_creacion_proceso(t_paquete_kernel* paquete, int cliente) {
     inicializar_proceso(pid, tamanio, cliente);
 }
 
+// Responde a la solicitud de disponibilidad de memoria dependiendo del tamaño solicitado
 void procesar_disponibilidad_memoria(t_paquete_kernel* paquete, int cliente){
     int pid, tamanio;
     int desplazamiento = 0;
@@ -354,7 +350,7 @@ void procesar_disponibilidad_memoria(t_paquete_kernel* paquete, int cliente){
     disponibilidad_memoria(tamanio, pid, cliente);
 }
 
-// Crea una tabla de páginas multinivel desde nivel_actual hasta el final
+// Crea una tabla de páginas multinivel del proceso nivel_actual hasta el final
 // Devuelve un puntero a t_nivel_tabla que puede tener subtablas o páginas
 
 t_nivel_tabla* crear_tabla_nivel(int nivel_actual, int* pagina_actual, int paginas_necesarias) {
@@ -390,6 +386,7 @@ void deserializar_buffer(int cliente, t_paquete_CPU* paquete, int* pid, int* tid
     memcpy(pc, paquete->buffer->stream + desplazamiento, sizeof(int)); // segundo recibo pc
 }
 
+//Le envia la instruccion al cliente CPU a medida que este la solicite, con el retardo adecuado
 void enviar_instruccion(int cliente_CPU, t_paquete_CPU* paquete, t_log* logger_memoria){
     int pid, tid, pc;
     deserializar_buffer(cliente_CPU, paquete, &pid, &tid, &pc);
@@ -454,7 +451,7 @@ void retardo(int retardo_time){
     usleep(retardo_time * 1000);
 }
 
-// Liberar tabla de páginas y marcos asignados
+// Liberar tabla de páginas y marcos asignados al proceso
 void liberar_tabla_nivel(t_nivel_tabla* tabla) {
     if (!tabla) return;
 
@@ -479,6 +476,7 @@ void liberar_tabla_nivel(t_nivel_tabla* tabla) {
 
 }
 
+//Libera todas las estructuras de paginación asociadas a un proceso
 void eliminar_tabla_paginas(int pid) {
 
     char* pid_str = string_itoa(pid);
@@ -508,7 +506,7 @@ void eliminar_tabla_paginas(int pid) {
     log_info(logger_memoria, "Estructura de paginación liberada para el proceso PID %d", pid);
 }
 
-// Asignar marcos a las páginas (nivel hoja)
+// Asignar marcos a las paginas finales del proceso y ademas asocia en el diccionario marcos_por_pid
 void asignar_marcos_a_tabla(t_nivel_tabla* tabla, int paginas_necesarias, int* paginas_asignadas, int pid) {
     char *pid_str = string_itoa(pid);
 
@@ -516,10 +514,10 @@ void asignar_marcos_a_tabla(t_nivel_tabla* tabla, int paginas_necesarias, int* p
         for (int i = 0; i < list_size(tabla->contenido.entradas_pagina) && *paginas_asignadas < paginas_necesarias; i++) {
             t_entrada_pagina* entrada = list_get(tabla->contenido.entradas_pagina, i);
 
-            for (int m = 0; m < total_marcos; m++) {  // Usamos total_marcos
-                if (marcos_libres[m]) { // Marco disponible
+            for (int m = 0; m < total_marcos; m++) {  
+                if (marcos_libres[m]) { 
                     entrada->marco = m;
-                    marcos_libres[m] = false; // Ocupamos el marco
+                    marcos_libres[m] = false; 
                     (*paginas_asignadas)++;
 
                     
@@ -559,7 +557,8 @@ void inicializar_metricas(int pid) {
     free(clave);
 }
 
-// Inicializa el proceso: le asigna marcos en memoria
+// Inicializa el proceso con todas las estrucuras necesarias:
+// - Tabla de páginas multinivel, marcos asignados, métricas
 void inicializar_proceso(int pid, int tamanio, int cliente) {
     log_info(logger_memoria, "Inicializando proceso PID %d con tamaño %d bytes", pid, tamanio);
 
@@ -593,8 +592,6 @@ void inicializar_proceso(int pid, int tamanio, int cliente) {
 }
 
 
-
-
 void disponibilidad_memoria(int tamanio, int pid, int cliente){
     
     int paginas_necesarias = (tamanio - 1) / config_data_memoria.TAM_PAGINA;
@@ -611,7 +608,7 @@ void disponibilidad_memoria(int tamanio, int pid, int cliente){
     send(cliente, &respuesta, sizeof(int), 0);}
 }
 
-/// Suspende un proceso: guarda sus páginas en swap y libera sus marcos
+
 void suspender_proceso(int pid, t_nivel_tabla *tabla) {
     if (tabla->es_hoja) {
         for (int i = 0; i < list_size(tabla->contenido.entradas_pagina); i++) {
@@ -766,7 +763,7 @@ void procesar_finalizacion_proceso(t_paquete_kernel* paquete, int cliente) {
     send(cliente, &respuesta, sizeof(int), 0);
 }
 
-
+//CPU le solicita a memoria una lectura de memoria a una dirección física
 void recibir_lectura_memoria(int socket, t_paquete_CPU* paquete) {
     int pid;
     char* direccion_fisica_str;
@@ -774,15 +771,12 @@ void recibir_lectura_memoria(int socket, t_paquete_CPU* paquete) {
     int direccion_fisica;
     int tamanio;
 
-    // Deserialización
     int desplazamiento = 0;
     //paquete->buffer->stream = malloc(paquete->buffer->size);
 
-    //PID (int)
     memcpy(&pid, paquete->buffer->stream + desplazamiento, sizeof(int));
     desplazamiento += sizeof(int);
 
-    //Dirección física (string con longitud)
     int dir_len = 0;
     memcpy(&dir_len, paquete->buffer->stream + desplazamiento, sizeof(int));
     desplazamiento += sizeof(int);
@@ -792,7 +786,6 @@ void recibir_lectura_memoria(int socket, t_paquete_CPU* paquete) {
     direccion_fisica_str[dir_len] = '\0';
     desplazamiento += dir_len;
 
-    //Tamaño (string con longitud)
     int tam_len = 0;
     memcpy(&tam_len, paquete->buffer->stream + desplazamiento, sizeof(int));
     desplazamiento += sizeof(int);
@@ -801,7 +794,6 @@ void recibir_lectura_memoria(int socket, t_paquete_CPU* paquete) {
     memcpy(tamanio_str, paquete->buffer->stream + desplazamiento, tam_len);
     tamanio_str[tam_len] = '\0';
 
-    // Parsear strings a int
     tamanio = atoi(tamanio_str);
 
     // Parsear dirección física: "5/3"
@@ -809,7 +801,6 @@ void recibir_lectura_memoria(int socket, t_paquete_CPU* paquete) {
     sscanf(direccion_fisica_str, "%d/%d", &marco, &desplazamiento_memoria);
     direccion_fisica = marco * config_data_memoria.TAM_PAGINA + desplazamiento_memoria;
 
-    // Validación de rango
     if (direccion_fisica + tamanio > config_data_memoria.TAM_MEMORIA) {
         log_error(logger_memoria, "PID %d intento de lectura fuera de rango!", pid);
     }
@@ -817,7 +808,6 @@ void recibir_lectura_memoria(int socket, t_paquete_CPU* paquete) {
     free(direccion_fisica_str);
     free(tamanio_str);
 
-    // Leer de memoria
     char* contenido = malloc(tamanio + 1);
     memcpy(contenido, memoria_principal + direccion_fisica, tamanio);
     contenido[tamanio] = '\0';
@@ -839,6 +829,7 @@ void recibir_lectura_memoria(int socket, t_paquete_CPU* paquete) {
     free(contenido);
 }
 
+// CPU le solicita a memoria una escritura a una dirección física
 void recibir_escritura_memoria(int socket, t_paquete_CPU* paquete) {
     int pid;
     char* direccion_fisica_str;
@@ -846,7 +837,6 @@ void recibir_escritura_memoria(int socket, t_paquete_CPU* paquete) {
 
     int desplazamiento = 0;
 
-    //PID
     memcpy(&pid, paquete->buffer->stream + desplazamiento, sizeof(int));
     desplazamiento += sizeof(int);
 
@@ -870,12 +860,10 @@ void recibir_escritura_memoria(int socket, t_paquete_CPU* paquete) {
     contenido[tamanio_len] = '\0';
     desplazamiento += tamanio_len;
 
-    // Parsear dirección física: "marco/despl"
     int marco, desplazamiento_memoria;
     sscanf(direccion_fisica_str, "%d/%d", &marco, &desplazamiento_memoria);
     int direccion_fisica = marco * config_data_memoria.TAM_PAGINA + desplazamiento_memoria;
 
-    // Validación de rango
     if (direccion_fisica + tamanio_len > config_data_memoria.TAM_MEMORIA) {
         log_error(logger_memoria, "PID %d intentó escribir fuera de rango: DF %d + %d > %d", pid, direccion_fisica, tamanio_len, config_data_memoria.TAM_MEMORIA);
     }
@@ -883,7 +871,7 @@ void recibir_escritura_memoria(int socket, t_paquete_CPU* paquete) {
     // Escribir en memoria
     memcpy(memoria_principal + direccion_fisica, contenido, tamanio_len);
 
-    // Marcar bit de modificado
+    // Marcar bit de modificado para la parte de suspencion
     char* pid_str = string_itoa(pid);
     pthread_mutex_lock(&tabla_mxt);
     t_nivel_tabla* tabla = dictionary_get(tablas_por_proceso, pid_str);
@@ -901,18 +889,15 @@ void recibir_escritura_memoria(int socket, t_paquete_CPU* paquete) {
     free(pid_str);
     log_info(logger_memoria, "## PID: %d - Escritura - Dir. Física: %d - Tamaño: %d", pid, direccion_fisica, tamanio_len);
 
-    // Enviar OK
     char* ok = strdup("OK");
     enviar_paquete_instruccion(socket, ok, OK, logger_memoria, config_data_memoria.RETARDO_MEMORIA);
     free(ok);
 
-    // Liberación
     free(direccion_fisica_str);
     free(contenido);
 }
 
-
-
+// marca cuales fueros las hojas modificadas en la tabla de paginas
 void marcar_modificado_en_tabla(t_nivel_tabla* tabla, int marco) {
     if (tabla->es_hoja) {
         for (int i = 0; i < list_size(tabla->contenido.entradas_pagina); i++) {
@@ -929,11 +914,11 @@ void marcar_modificado_en_tabla(t_nivel_tabla* tabla, int marco) {
     }
 }
 
+// la CPU solicita la lectura completa de una página
 void recibir_pagina_completa(int socket, t_paquete_CPU* paquete) {
     int pid;
     int marco;
 
-    // Recibir buffer
     recv(socket, &(paquete->buffer->size), sizeof(int), MSG_WAITALL);
     paquete->buffer->stream = malloc(paquete->buffer->size);
     recv(socket, paquete->buffer->stream, paquete->buffer->size, MSG_WAITALL);
@@ -946,7 +931,6 @@ void recibir_pagina_completa(int socket, t_paquete_CPU* paquete) {
 
     int direccion_fisica = marco * config_data_memoria.TAM_PAGINA;
 
-    // Validar rango
     if (direccion_fisica + config_data_memoria.TAM_PAGINA > config_data_memoria.TAM_MEMORIA) {
         log_error(logger_memoria, "PID %d intento de leer página completa fuera de rango", pid);
         return;
@@ -1016,16 +1000,14 @@ t_entrada_pagina* buscar_entrada_pagina(int pid, char** tokens) {
     return entrada;
 }
 
-
+// La CPU solicita la direccion fisica de un marco a partir de una dirección lógica
 void recibir_marco(int socket, t_paquete_CPU* paquete) {
     int desplazamiento = 0;
 
-    // Deserializar PID
     int pid;
     memcpy(&pid, paquete->buffer->stream + desplazamiento, sizeof(int));
     desplazamiento += sizeof(int);
 
-    // Deserializar largo del string
     int str_len;
     memcpy(&str_len, paquete->buffer->stream + desplazamiento, sizeof(int));
     desplazamiento += sizeof(int);
@@ -1050,7 +1032,6 @@ void recibir_marco(int socket, t_paquete_CPU* paquete) {
         return;
     }
 
-    // 5. Buscar entrada de página
     t_entrada_pagina* entrada = buscar_entrada_pagina(pid, tokens);
     if (!entrada) {
         log_error(logger_memoria, "PID %d - Entrada inválida", pid);
@@ -1060,10 +1041,8 @@ void recibir_marco(int socket, t_paquete_CPU* paquete) {
         return;
     }
 
-
     int marco = entrada->marco;
     int cantidad_marcos = config_data_memoria.TAM_MEMORIA / config_data_memoria.TAM_PAGINA;
-
 
     if (marco < 0 || marco >= cantidad_marcos) {
         log_error(logger_memoria, "PID %d - Marco inválido en entrada: %d", pid, marco);
@@ -1082,7 +1061,7 @@ void recibir_marco(int socket, t_paquete_CPU* paquete) {
     m->accesos_tablas_paginas++;
     pthread_mutex_unlock(&metricas_mtx);
 
-    // Enviar marco como string
+ 
     char* marco_str = string_itoa(marco);
     enviar_paquete_instruccion(socket, marco_str, MARCO, logger_memoria, 0);
 
@@ -1093,6 +1072,7 @@ void recibir_marco(int socket, t_paquete_CPU* paquete) {
     free(tokens);
 }
 
+// Se actualiza el contenido de un marco en memoria
 void recibir_actualizar_memoria(int socket, t_paquete_CPU* paquete) {
 
     int desplazamiento = 0;
@@ -1124,7 +1104,7 @@ void recibir_actualizar_memoria(int socket, t_paquete_CPU* paquete) {
 
     memcpy(memoria_principal + direccion_fisica, contenido, contenido_len);
 
-    
+
     log_info(logger_memoria, "## Actualizar Memoria - PID: %d - Marco: %d - Tamaño: %d - Contenido: %s",
              pid, marco, contenido_len, contenido);
 
@@ -1149,7 +1129,6 @@ void recibir_actualizar_memoria(int socket, t_paquete_CPU* paquete) {
     free(clave);
     pthread_mutex_unlock(&metricas_mtx);
 
-    // Liberar memoria
     free(contenido);
     free(ok);
 }
@@ -1242,8 +1221,7 @@ void dump_memoria(t_paquete_kernel* paquete, int cliente_kernel) {
     send(cliente_kernel, &respuesta, sizeof(int), 0);
 }
 
-
-
+//Se envia todo el contenido de una página a la CPU
 void recibir_pagina(int socket, t_paquete_CPU* paquete) {
     int pid, marco;
 
@@ -1257,7 +1235,6 @@ void recibir_pagina(int socket, t_paquete_CPU* paquete) {
         return;
     }
 
-    // Calcular dirección física
     int direccion_fisica = marco * config_data_memoria.TAM_PAGINA;
 
     // Reservar y copiar el contenido de la página
@@ -1271,7 +1248,6 @@ void recibir_pagina(int socket, t_paquete_CPU* paquete) {
 
     log_info(logger_memoria, "PID %d - Marco %d - Página leída: %s", pid, marco, contenido);
 
-    // Enviar a CPU usando código de operación PAGINA
     enviar_paquete_instruccion(socket, contenido, PAGINA, logger_memoria, config_data_memoria.RETARDO_MEMORIA);
 
     // Metricas
@@ -1281,10 +1257,10 @@ void recibir_pagina(int socket, t_paquete_CPU* paquete) {
         metircas->lecturas_memoria++;
     pthread_mutex_unlock(&metricas_mtx);
 
-
     free(contenido);
 }
 
+// Finalizar todas las estructuras de memoria y swap
 void finalizar_memoria() {
     finalizar_swap();
     free(memoria_principal);
