@@ -476,10 +476,11 @@ void liberar_tabla_nivel(t_nivel_tabla* tabla) {
     }
 
     free(tabla);
+
 }
 
 void eliminar_tabla_paginas(int pid) {
-    // Convertir PID a string
+
     char* pid_str = string_itoa(pid);
 
     // Buscar y quitar el proceso del diccionario
@@ -488,7 +489,6 @@ void eliminar_tabla_paginas(int pid) {
     pthread_mutex_unlock(&tabla_mxt);
     free(pid_str);
 
-    // Validar existencia
     if (proceso == NULL) {
         log_error(logger_memoria, "No se encontró el proceso PID %d en memoria", pid);
         return;
@@ -496,6 +496,14 @@ void eliminar_tabla_paginas(int pid) {
 
     // Liberar la tabla de páginas recursivamente
     liberar_tabla_nivel(proceso);
+
+    // Metricas
+    pthread_mutex_lock(&metricas_mtx);
+    char* clave = string_itoa(pid);
+    t_metricas_proceso* m = dictionary_get(metricas_por_pid, clave);
+    m->accesos_tablas_paginas++;
+    free(clave);
+    pthread_mutex_unlock(&metricas_mtx);
 
     log_info(logger_memoria, "Estructura de paginación liberada para el proceso PID %d", pid);
 }
@@ -824,6 +832,7 @@ void recibir_lectura_memoria(int socket, t_paquete_CPU* paquete) {
     char* clave = string_itoa(pid);
     t_metricas_proceso* m = dictionary_get(metricas_por_pid, clave);
     m->lecturas_memoria++;
+    m->accesos_tablas_paginas++;
     free(clave);
     pthread_mutex_unlock(&metricas_mtx);
 
@@ -886,6 +895,7 @@ void recibir_escritura_memoria(int socket, t_paquete_CPU* paquete) {
     pthread_mutex_lock(&metricas_mtx);
     t_metricas_proceso* m = dictionary_get(metricas_por_pid, pid_str);
     m->escrituras_memoria++;
+    m->accesos_tablas_paginas++;
     pthread_mutex_unlock(&metricas_mtx);
 
     free(pid_str);
@@ -956,7 +966,8 @@ void recibir_pagina_completa(int socket, t_paquete_CPU* paquete) {
     pthread_mutex_lock(&metricas_mtx);
     char* clave = string_itoa(pid);
     t_metricas_proceso* m = dictionary_get(metricas_por_pid, clave);
-    if (m) m->lecturas_memoria++;
+    m->lecturas_memoria++;
+    m->accesos_tablas_paginas++;
     pthread_mutex_unlock(&metricas_mtx);
     free(clave);
 
@@ -1001,6 +1012,7 @@ t_entrada_pagina* buscar_entrada_pagina(int pid, char** tokens) {
     log_info(logger_memoria, "PID %d - Índice de página: %d", pid, entrada_idx);
     t_entrada_pagina* entrada = list_get(actual->contenido.entradas_pagina, entrada_idx);
     pthread_mutex_unlock(&tabla_mxt);
+
     return entrada;
 }
 
@@ -1067,7 +1079,7 @@ void recibir_marco(int socket, t_paquete_CPU* paquete) {
     pthread_mutex_lock(&metricas_mtx);
     char* clave = string_itoa(pid);
     t_metricas_proceso* m = dictionary_get(metricas_por_pid, clave);
-    if (m) m->accesos_tablas_paginas += config_data_memoria.CANTIDAD_NIVELES;
+    m->accesos_tablas_paginas++;
     pthread_mutex_unlock(&metricas_mtx);
 
     // Enviar marco como string
@@ -1082,26 +1094,21 @@ void recibir_marco(int socket, t_paquete_CPU* paquete) {
 }
 
 void recibir_actualizar_memoria(int socket, t_paquete_CPU* paquete) {
-    // Recibir paquete
 
     int desplazamiento = 0;
-    //paquete->buffer->stream = malloc(paquete->buffer->size);
-    // PID
+
     int pid;
     memcpy(&pid, paquete->buffer->stream + desplazamiento, sizeof(int));
     desplazamiento += sizeof(int);
 
-    // Marco (int directo)
     int marco;
     memcpy(&marco, paquete->buffer->stream + desplazamiento, sizeof(int));
     desplazamiento += sizeof(int);
 
-    // Longitud del contenido (int)
     int contenido_len;
     memcpy(&contenido_len, paquete->buffer->stream + desplazamiento, sizeof(int));
     desplazamiento += sizeof(int);
 
-    // Contenido (char*)
     char* contenido = malloc(contenido_len + 1);
     memcpy(contenido, paquete->buffer->stream + desplazamiento, contenido_len);
     contenido[contenido_len] = '\0';
@@ -1109,17 +1116,15 @@ void recibir_actualizar_memoria(int socket, t_paquete_CPU* paquete) {
     // Calcular dirección física
     int direccion_fisica = marco * config_data_memoria.TAM_PAGINA;
 
-    // Validar rango
     if (direccion_fisica + contenido_len > config_data_memoria.TAM_MEMORIA) {
         log_error(logger_memoria, "PID %d intento ACTUALIZAR_MEM fuera de rango!", pid);
         free(contenido);
         return;
     }
 
-    // Escribir en memoria principal
     memcpy(memoria_principal + direccion_fisica, contenido, contenido_len);
 
-    // Log obligatorio
+    
     log_info(logger_memoria, "## Actualizar Memoria - PID: %d - Marco: %d - Tamaño: %d - Contenido: %s",
              pid, marco, contenido_len, contenido);
 
@@ -1134,6 +1139,15 @@ void recibir_actualizar_memoria(int socket, t_paquete_CPU* paquete) {
     // Enviar OK
     char* ok = strdup("OK");
     enviar_paquete_instruccion(socket, ok, OK, logger_memoria, config_data_memoria.RETARDO_MEMORIA);
+
+    // Metricas
+    pthread_mutex_lock(&metricas_mtx);
+    char* clave = string_itoa(pid);
+    t_metricas_proceso* m = dictionary_get(metricas_por_pid, clave);
+    m->accesos_tablas_paginas++;
+    m->escrituras_memoria++;
+    free(clave);
+    pthread_mutex_unlock(&metricas_mtx);
 
     // Liberar memoria
     free(contenido);
@@ -1159,6 +1173,8 @@ void procesar_suspension_proceso(t_paquete_kernel* paquete, int cliente_kernel) 
     t_metricas_proceso* metricas = dictionary_get(metricas_por_pid, pid_str);
     if (metricas) {
         metricas->bajadas_a_swap++;
+        metricas->accesos_tablas_paginas++;
+        metricas->lecturas_memoria++;
     }
     pthread_mutex_unlock(&metricas_mtx);
 
@@ -1187,6 +1203,8 @@ void procesar_desuspension_proceso(t_paquete_kernel* paquete, int cliente_kernel
     t_metricas_proceso* metricas = dictionary_get(metricas_por_pid, pid_str);
     if (metricas) {
         metricas->subidas_a_memoria++;
+        metricas->accesos_tablas_paginas++;
+        metricas->escrituras_memoria++;
     }
     pthread_mutex_unlock(&metricas_mtx);
 
@@ -1213,6 +1231,13 @@ void dump_memoria(t_paquete_kernel* paquete, int cliente_kernel) {
     dump_proceso(pid);
     pthread_mutex_unlock(&tabla_mxt);
 
+    // Metricas
+    pthread_mutex_lock(&metricas_mtx);
+    t_metricas_proceso* metricas = dictionary_get(metricas_por_pid, pid_str);
+        metricas->accesos_tablas_paginas++;
+        metricas->lecturas_memoria++;
+    pthread_mutex_unlock(&metricas_mtx);
+
     int respuesta = 1;
     send(cliente_kernel, &respuesta, sizeof(int), 0);
 }
@@ -1227,7 +1252,6 @@ void recibir_pagina(int socket, t_paquete_CPU* paquete) {
     desp += sizeof(int);
     memcpy(&marco, paquete->buffer->stream + desp, sizeof(int));
 
-    // Validar marco
     if (marco < 0 || marco >= (config_data_memoria.TAM_MEMORIA / config_data_memoria.TAM_PAGINA)) {
         log_error(logger_memoria, "PID %d intento acceder a marco inválido: %d", pid, marco);
         return;
@@ -1249,6 +1273,14 @@ void recibir_pagina(int socket, t_paquete_CPU* paquete) {
 
     // Enviar a CPU usando código de operación PAGINA
     enviar_paquete_instruccion(socket, contenido, PAGINA, logger_memoria, config_data_memoria.RETARDO_MEMORIA);
+
+    // Metricas
+    pthread_mutex_lock(&metricas_mtx);
+    t_metricas_proceso* metricas = dictionary_get(metricas_por_pid, pid_str);
+        metricas->accesos_tablas_paginas++;
+        metircas->lecturas_memoria++;
+    pthread_mutex_unlock(&metricas_mtx);
+
 
     free(contenido);
 }
@@ -1377,13 +1409,13 @@ int obtener_marco_libre_global() {
             return i;
         }
     }
-    return -1; // No hay marcos libres
+    return -1; 
 }
 
 int obtener_marco_por_pid(int pid) {
     int marco = obtener_marco_libre_global();
     if (marco == -1) {
-        return -1; // No hay marcos
+        return -1; 
     }
 
     char *pid_str = string_itoa(pid);
@@ -1405,6 +1437,7 @@ int obtener_marco_por_pid(int pid) {
     free(pid_str);
     return marco;
 }
+
 void liberar_marcos_de_pid(int pid) {
     char *pid_str = string_itoa(pid);
     pthread_mutex_lock(&marcos_mtx);
