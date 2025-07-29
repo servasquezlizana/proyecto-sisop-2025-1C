@@ -1212,9 +1212,11 @@ void dump_memoria(t_paquete_kernel* paquete, int cliente_kernel) {
 
     // Metricas
     pthread_mutex_lock(&metricas_mtx);
+    char* pid_str = string_itoa(pid);
     t_metricas_proceso* metricas = dictionary_get(metricas_por_pid, pid_str);
         metricas->accesos_tablas_paginas++;
         metricas->lecturas_memoria++;
+    free(pid_str);
     pthread_mutex_unlock(&metricas_mtx);
 
     int respuesta = 1;
@@ -1252,9 +1254,11 @@ void recibir_pagina(int socket, t_paquete_CPU* paquete) {
 
     // Metricas
     pthread_mutex_lock(&metricas_mtx);
+    char* pid_str = string_itoa(pid);
     t_metricas_proceso* metricas = dictionary_get(metricas_por_pid, pid_str);
         metricas->accesos_tablas_paginas++;
-        metircas->lecturas_memoria++;
+        metricas->lecturas_memoria++;
+    free(pid_str);
     pthread_mutex_unlock(&metricas_mtx);
 
     free(contenido);
