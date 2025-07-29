@@ -168,13 +168,13 @@ void decodeExecute(char* cmdLine)
             pid_pc->pc++;
             break;
         case WRITE:
-            ejecutar_operacion_write_read(cmd[1], cmd[2], NULL, WRITE);
             log_info(logger_obligatorio_cpu, "## %s ## PID: %d - Ejecutando: %s - %s %s", identificador, pid_pc->pid, cmd[0], cmd[1], cmd[2]);
+            ejecutar_operacion_write_read(cmd[1], cmd[2], NULL, WRITE);
             pid_pc->pc++;
             break;
         case READ:
-            ejecutar_operacion_write_read(cmd[1], NULL, cmd[2], READ);
             log_info(logger_obligatorio_cpu, "## %s ## PID: %d - Ejecutando: %s - %s %s", identificador, pid_pc->pid, cmd[0], cmd[1], cmd[2]);
+            ejecutar_operacion_write_read(cmd[1], NULL, cmd[2], READ);
             pid_pc->pc++;
             break;
         case GOTO:
@@ -339,7 +339,6 @@ void ejecutar_operacion_write_read(char* direccion_logica, char* datos, char* ta
         if(caso == READ){
             enviarPaqueteMemoria(fd_conexion_server_memoria, R_MEM, &(pid_pc->pid),df_log, tamanio);
             char* pagina_leida = (char*)recibirPaqueteMemoria(fd_conexion_server_memoria);
-            printf("%s\n", pagina_leida);
             log_info(logger_obligatorio_cpu, "## %s ## PID: %d - Acción: Lectura - Dirección Física: %s - Valor: %s", identificador, pid_pc->pid, df_log, pagina_leida);
             free(pagina_leida);
         }else if(caso == WRITE){
@@ -832,8 +831,6 @@ void chequeoInterrupcion(int pid)
     int bytesRecibidos = recv(fd_conexion_server_interrupt, &(valoresSerializados->codigo_operacion), sizeof(int), MSG_DONTWAIT);
     if (bytesRecibidos <= 0)
     {
-        // El otro lado cerró la conexión o hubo un error
-        log_info(logger_cpu,"No llego ninguna interrupcion a CPU");
         free(valoresSerializados->buffer);
         free(valoresSerializados);
         return;
