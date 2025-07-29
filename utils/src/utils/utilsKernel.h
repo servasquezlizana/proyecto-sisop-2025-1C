@@ -62,6 +62,7 @@ typedef struct {
     double estimacion_anterior;              // Estimación anterior de ráfaga (para SRT)
     double ultima_rafaga_real;               // Última ráfaga real ejecutada
     int tiempo_io;                           // Tiempo de IO 
+    char* path_archivo;
 } pcb;
 
 // Estructura para representar una CPU conectada
@@ -314,5 +315,8 @@ void limpiar_memoria_kernel();
 
 // Función de debug
 void debug_mostrar_estado_colas();
+
+void iniciar_planificacion_largo_plazo();
+int list_index_of_pcb(t_list* lista, pcb* proceso);
 
 #endif /* UTILS_KERNEL_H_ */

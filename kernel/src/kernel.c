@@ -118,7 +118,12 @@ int main(int argc, char *argv[]) {
 
     printf("Presione ENTER para comenzar la planificación\n");
     getchar();
+    iniciar_planificacion_largo_plazo();
     //sleep(3);
+
+    // Crear el proceso inicial usando los argumentos
+    log_info(logger_kernel, "Creando primer proceso..");
+    crear_nuevo_proceso(archivo_pseudocodigo, tamanio_proceso);
     
     // 9. Crear hilos de planificadores (largo, corto y mediano plazo)
     pthread_t hilo_largo_plazo, hilo_corto_plazo, hilo_mediano_plazo;
@@ -126,9 +131,7 @@ int main(int argc, char *argv[]) {
     pthread_create(&hilo_corto_plazo, NULL, planificador_corto_plazo, NULL);
     pthread_create(&hilo_mediano_plazo, NULL, planificador_mediano_plazo, NULL);
 
-    // Crear el proceso inicial usando los argumentos
-    log_info(logger_kernel, "Creando primer proceso..");
-    crear_nuevo_proceso(archivo_pseudocodigo, tamanio_proceso);
+
 
     // 10. Esperar finalización de todos los hilos (el kernel queda corriendo)
     pthread_join(hilo_dispatch, NULL);
