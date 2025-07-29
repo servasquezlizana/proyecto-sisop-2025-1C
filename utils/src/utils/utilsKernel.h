@@ -59,10 +59,10 @@ typedef struct {
     time_t tiempo_inicio_estado;             // Marca de tiempo de entrada al estado actual
     estado_proceso estado_actual;            // Estado actual del proceso
     int memoria_requerida;                   // Memoria solicitada
+    char* path_archivo;                      // Path del archivo de instrucciones
     double estimacion_anterior;              // Estimación anterior de ráfaga (para SRT)
     double ultima_rafaga_real;               // Última ráfaga real ejecutada
     int tiempo_io;                           // Tiempo de IO 
-    char* path_archivo;
 } pcb;
 
 // Estructura para representar una CPU conectada
@@ -205,6 +205,7 @@ void* atender_io(void* ptr_socket);
 
 // Creación y gestión de PCB
 pcb* crear_pcb(unsigned int pid);
+void liberar_pcb(void* pcb_ptr);
 void cambiar_estado(pcb* pcb, estado_proceso nuevo_estado);
 void imprimir_metricas(pcb* pcb);
 
@@ -264,11 +265,11 @@ void activar_dispositivo_io(t_dispositivo_io* disp);
 t_dispositivo_io* buscar_mejor_dispositivo_io(char* nombre);
 
 // Creación y gestión de procesos
+void crear_proceso_inicial(char* archivo, int tamanio);
 void crear_nuevo_proceso(char* archivo, int tamanio);
-char* leer_pseudocodigo(const char* path);
 bool enviar_proceso_a_memoria(int pid, int tamanio, char* path_archivo);
 void suspender_proceso_en_memoria(int pid);
-void desuspender_proceso_en_memoria(int pid, int tamanio);
+bool desuspender_proceso_en_memoria(int pid, int tamanio);
 bool solicitar_memory_dump(int pid, int tamanio);
 void notificar_finalizacion_a_memoria(int pid);
 
@@ -315,8 +316,6 @@ void limpiar_memoria_kernel();
 
 // Función de debug
 void debug_mostrar_estado_colas();
-
 void iniciar_planificacion_largo_plazo();
-int list_index_of_pcb(t_list* lista, pcb* proceso);
 
 #endif /* UTILS_KERNEL_H_ */
