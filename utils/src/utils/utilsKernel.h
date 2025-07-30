@@ -200,6 +200,7 @@ config_kernel cargar_config_kernel();
 
 // Funciones de atención de hilos para sockets
 void* atender_dispatch(void* ptr_socket);
+void* manejar_cpu_dispatch(void* ptr_socket);
 void* atender_interrupt(void* ptr_socket);
 void* atender_io(void* ptr_socket);
 
@@ -226,6 +227,7 @@ bool memoria_disponible(int pid, int tamanio);
 void* planificador_largo_plazo(void* arg);
 void* planificador_corto_plazo(void* arg);
 void* planificador_mediano_plazo(void* arg);
+void iniciar_planificacion_largo_plazo();
 
 // Envío de procesos a CPU
 void enviar_a_cpu(pcb* proceso);
@@ -316,6 +318,5 @@ void limpiar_memoria_kernel();
 
 // Función de debug
 void debug_mostrar_estado_colas();
-void iniciar_planificacion_largo_plazo();
 
 #endif /* UTILS_KERNEL_H_ */

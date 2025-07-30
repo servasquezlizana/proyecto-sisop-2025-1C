@@ -2,8 +2,8 @@
 #include <utils/utils.h>
 
 int main(int argc, char* argv[]){
-    //identificador = argv[1];
-    identificador = "1";
+    identificador = argv[1];
+    //identificador = "1";
     iniciar_parametros_globales(identificador);
     iniciar_conexion_modulos();
     crear_estructuras_tlb_cache();
@@ -64,19 +64,19 @@ void iniciar_parametros_globales(char* identificador)
 }
 
 /* COMUNICACIONES */
+
 void iniciar_conexion_modulos()
 {
     pthread_t hilo_dispatch, hilo_interrupt, hilo_memoria;
     
 	pthread_create(&hilo_dispatch, NULL, (void*)canal_dispatch, NULL);
-    pthread_join(hilo_dispatch, NULL);
     pthread_create(&hilo_interrupt, NULL, (void*)canal_interrupt, NULL);
-    pthread_join(hilo_interrupt, NULL);
+    pthread_create(&hilo_memoria, NULL, (void*)canal_memoria, NULL);
     
-
-	pthread_create(&hilo_memoria, NULL, (void*)canal_memoria, NULL);
+    
+    pthread_join(hilo_dispatch, NULL);
+    pthread_join(hilo_interrupt, NULL);
     pthread_join(hilo_memoria, NULL);
-
 }
 
 void canal_dispatch()
