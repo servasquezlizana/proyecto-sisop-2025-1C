@@ -55,13 +55,13 @@ t_list* dispositivos_io;
 // Función principal del Kernel
 
 int main(int argc, char *argv[]) {
-    argv[1] = "PLANI_LYM_PLAZO";
-    argv[2] = "0";
+    //argv[1] = "PLANI_LYM_PLAZO";
+    //argv[2] = "0";
     
-    /*if (argc < 3) {
+    if (argc < 3) {
         printf("Cantidad de Argumentos Ingresados Invalida\n");
         exit(EXIT_FAILURE);
-    }*/
+    }
     
     char *archivo_pseudocodigo = argv[1];
     int tamanio_proceso = atoi(argv[2]);
