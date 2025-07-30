@@ -3,6 +3,7 @@
 pthread_mutex_t tabla_mxt;
 pthread_mutex_t metricas_mtx;
 pthread_mutex_t id_tabla_mxt;
+pthread_mutex_t suspencion_mtx;
 t_dictionary* tablas_por_proceso; 
 t_dictionary* metricas_por_pid;
 t_dictionary* marcos_por_pid;     // Diccionario PID → lista de marcos asignados
@@ -42,7 +43,7 @@ config_memoria inicializarConfiguracionMemoria(){
 //Inicializo las estructuras de Marcos totales, Marcos libres
 // Los diccionarios y mutex de Pseudocodigo, Marcos por PID, Tablas por Proceso, Swap y Metricas por PID
 void inicializar_estructuras_memoria() {
-    total_marcos = config_data_memoria.TAM_MEMORIA / config_data_memoria.TAM_PAGINA;
+    total_marcos = (1024*1024) / config_data_memoria.TAM_PAGINA;
     marcos_libres = malloc(total_marcos * sizeof(bool));
 
     if (marcos_libres == NULL) {
@@ -63,6 +64,7 @@ void inicializar_estructuras_memoria() {
     pthread_mutex_init(&metricas_mtx, NULL);
     pthread_mutex_init(&pseudocodigo_mtx, NULL);
     pthread_mutex_init(&marcos_mtx, NULL);
+    pthread_mutex_init(&suspencion_mtx, NULL);
     
 
     memoria_principal = malloc(config_data_memoria.TAM_MEMORIA);
@@ -112,9 +114,7 @@ bool handshake_recibidos(int respuestaEsperada, int respuestaAEnviar, int fd_con
 
 
     if (recibido == respuestaEsperada) {
-    log_info(logger_memoria, "Handshake =%d", recibido);
     send(fd_conexion, &respuestaAEnviar, sizeof(int), 0);
-    log_info(logger_memoria, "Handshake exitoso con fd=%d", fd_conexion);
     return true;
     }
     else 
@@ -144,8 +144,6 @@ t_paquete_kernel* recibir_paquete_kernel(int cliente_kernel){
         free(paquete);
         return NULL;
     }
-
-    log_info(logger_memoria, "recibio size paquete: %d", paquete->buffer->size);
 
     paquete->buffer->stream = malloc(paquete->buffer->size);
     if (recv(cliente_kernel, paquete->buffer->stream, paquete->buffer->size, MSG_WAITALL) <= 0) {
@@ -610,7 +608,7 @@ void disponibilidad_memoria(int tamanio, int pid, int cliente){
 
 
 void suspender_proceso(int pid, t_nivel_tabla *tabla) {
-    if (tabla == NULL) {
+    if (!tabla) {
         log_error(logger_memoria, "No se encontró tabla de páginas para PID %d", pid);
         return;
     }
@@ -624,13 +622,35 @@ void suspender_proceso(int pid, t_nivel_tabla *tabla) {
 
                 log_info(logger_memoria, "Suspender PID %d - Página %d → Marco %d → SWAP", pid, pagina->numero_pagina, pagina->marco);
 
-                guardar_pagina_en_swap(pid, pagina->numero_pagina, direccion);
+                bool exito = guardar_pagina_en_swap(pid, pagina->numero_pagina, direccion);
 
-                marcos_libres[pagina->marco] = true;
-                pagina->marco = -1;
-                pagina->usado = 0;
+                if (exito) {
+                    int marco_liberado = pagina->marco;
 
-                log_info(logger_memoria, "PID %d - Página %d movida a SWAP y marco liberado", pid, pagina->numero_pagina);
+                    marcos_libres[marco_liberado] = true;
+                    pagina->marco = -1;
+                    pagina->usado = 0;
+
+                    // Eliminar el marco de marcos_por_pid
+                    char* pid_str = string_itoa(pid);
+                    pthread_mutex_lock(&marcos_mtx);
+                    t_list* lista_marcos = dictionary_get(marcos_por_pid, pid_str);
+                    if (lista_marcos) {
+                        for (int j = 0; j < list_size(lista_marcos); j++) {
+                            int* m = list_get(lista_marcos, j);
+                            if (*m == marco_liberado) {
+                                list_remove_and_destroy_element(lista_marcos, j, free);
+                                break;
+                            }
+                        }
+                    }
+                    pthread_mutex_unlock(&marcos_mtx);
+                    free(pid_str);
+
+                    log_info(logger_memoria, "PID %d - Página %d movida a SWAP y marco %d liberado", pid, pagina->numero_pagina, marco_liberado);
+                } else {
+                    log_error(logger_memoria, "PID %d - No se pudo mover página %d a SWAP. Se conserva en RAM.", pid, pagina->numero_pagina);
+                }
             }
         }
 
@@ -644,32 +664,38 @@ void suspender_proceso(int pid, t_nivel_tabla *tabla) {
 
 
 
-void guardar_pagina_en_swap(int pid, int nro_pagina, void *contenido) {
+
+bool guardar_pagina_en_swap(int pid, int nro_pagina, void *contenido) {
     pthread_mutex_lock(&swap->mutex);
+
+    int disponibles = 0;
+    for (int i = 0; i < swap->cant_frames; i++) {
+        if (!swap->bitmap_frames[i]) disponibles++;
+    }
+    log_info(logger_memoria, "SWAP disponible: %d/%d frames libres antes de guardar PID %d página %d",
+             disponibles, swap->cant_frames, pid, nro_pagina);
 
     for (int i = 0; i < swap->cant_frames; i++) {
         if (!swap->bitmap_frames[i]) {
             swap->bitmap_frames[i] = true;
 
-            // Guardar contenido en el archivo
             fseek(swap->archivo, i * swap->tam_pagina, SEEK_SET);
-            usleep(config_data_memoria.RETARDO_SWAP * 1000);
+            usleep(config_data_memoria.RETARDO_SWAP*1000);
             fwrite(contenido, swap->tam_pagina, 1, swap->archivo);
             fflush(swap->archivo);
-            // fsync(fileno(swap->archivo)); // (opcional) Para asegurar persistencia real
 
-            // Verificamos si ya existía una entrada de esa página para evitar duplicados
+            // Actualizar si ya existía
             for (int j = 0; j < list_size(paginas_en_swap); j++) {
                 t_pagina_swap *existente = list_get(paginas_en_swap, j);
                 if (existente->pid == pid && existente->nro_pagina == nro_pagina) {
-                    log_warning(logger_memoria, "SWAP: PID %d - Página %d ya estaba en SWAP. Se actualizará frame a %d", pid, nro_pagina, i);
-                    existente->frame_swap = i; // Actualizamos el frame
+                    existente->frame_swap = i;
+                    log_warning(logger_memoria, "SWAP: PID %d - Página %d ya estaba. Actualizado a frame %d", pid, nro_pagina, i);
                     pthread_mutex_unlock(&swap->mutex);
-                    return;
+                    return true;
                 }
             }
 
-            // Registrar la nueva página
+            // Agregar nueva
             t_pagina_swap *pagina = malloc(sizeof(t_pagina_swap));
             pagina->pid = pid;
             pagina->nro_pagina = nro_pagina;
@@ -679,15 +705,14 @@ void guardar_pagina_en_swap(int pid, int nro_pagina, void *contenido) {
             log_info(logger_memoria, "SWAP: PID %d - Página %d guardada en frame %d", pid, nro_pagina, i);
 
             pthread_mutex_unlock(&swap->mutex);
-            return;
+            return true;
         }
     }
 
-    // No había espacio
-    log_error(logger_memoria, "SWAP: No hay espacio para guardar página %u del PID %u", nro_pagina, pid);
+    log_error(logger_memoria, "SWAP: No hay espacio para guardar página %d del PID %d", nro_pagina, pid);
     pthread_mutex_unlock(&swap->mutex);
+    return false;
 }
-
 
 
 
@@ -763,7 +788,7 @@ void* cargar_pagina_desde_swap(int pid, int nro_pagina) {
                 return NULL;
             }
 
-            usleep((useconds_t)config_data_memoria.RETARDO_SWAP * 1000); // ms -> us
+            usleep((useconds_t)config_data_memoria.RETARDO_SWAP*1000); 
             size_t leidos = fread(contenido, swap->tam_pagina, 1, swap->archivo);
             if (leidos != 1) {
                 log_error(logger_memoria, "fread incompleto (pid %d, pag %d)", pid, nro_pagina);
@@ -1195,6 +1220,7 @@ void recibir_actualizar_memoria(int socket, t_paquete_CPU* paquete) {
 }
 
 void procesar_suspension_proceso(t_paquete_kernel* paquete, int cliente_kernel) {
+    pthread_mutex_lock(&suspencion_mtx);
     int pid;
     memcpy(&pid, paquete->buffer->stream, sizeof(int));
     log_info(logger_memoria, "Solicitud de suspensión de PID %d", pid);
@@ -1204,9 +1230,9 @@ void procesar_suspension_proceso(t_paquete_kernel* paquete, int cliente_kernel) 
     pthread_mutex_lock(&tabla_mxt);
     t_nivel_tabla *tabla_raiz = dictionary_get(tablas_por_proceso, pid_str);
     pthread_mutex_unlock(&tabla_mxt);
-
+    
+    
     suspender_proceso(pid, tabla_raiz); 
-
 
     // Metricas
     pthread_mutex_lock(&metricas_mtx);
@@ -1221,6 +1247,8 @@ void procesar_suspension_proceso(t_paquete_kernel* paquete, int cliente_kernel) 
     free(pid_str);
     int respuesta = 1;
     send(cliente_kernel, &respuesta, sizeof(int), 0);
+
+    pthread_mutex_unlock(&suspencion_mtx);
 }
 
 
@@ -1243,7 +1271,9 @@ void procesar_desuspension_proceso(t_paquete_kernel* paquete, int cliente_kernel
     t_nivel_tabla *tabla_raiz = dictionary_get(tablas_por_proceso, pid_str);
     pthread_mutex_unlock(&tabla_mxt);
 
+    pthread_mutex_lock(&suspencion_mtx);
     reanudar_proceso(pid, tabla_raiz); 
+    pthread_mutex_unlock(&suspencion_mtx);
 
     // Metricas
     pthread_mutex_lock(&metricas_mtx);
@@ -1348,6 +1378,7 @@ void finalizar_memoria() {
     pthread_mutex_destroy(&metricas_mtx);
     pthread_mutex_destroy(&tabla_mxt);
     pthread_mutex_destroy(&marcos_mtx);
+    pthread_mutex_destroy(&suspencion_mtx);
 
     log_destroy(logger_memoria);
 }

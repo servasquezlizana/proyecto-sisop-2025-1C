@@ -171,7 +171,7 @@ void finalizar_memoria(void);
 t_swap_manager* inicializar_swap(void);
 t_entrada_pagina* buscar_entrada_pagina(int, char**);
 void finalizar_swap(void);
-void guardar_pagina_en_swap(int,int,void*);
+bool guardar_pagina_en_swap(int,int,void*);
 void* cargar_pagina_desde_swap(int, int);
 void liberar_paginas_swap(int);
 void inicializar_marcos(int);
