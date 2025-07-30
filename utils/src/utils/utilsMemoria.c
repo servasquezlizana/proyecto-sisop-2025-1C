@@ -610,31 +610,39 @@ void disponibilidad_memoria(int tamanio, int pid, int cliente){
 
 
 void suspender_proceso(int pid, t_nivel_tabla *tabla) {
+    if (tabla == NULL) {
+        log_error(logger_memoria, "No se encontró tabla de páginas para PID %d", pid);
+        return;
+    }
+
     if (tabla->es_hoja) {
         for (int i = 0; i < list_size(tabla->contenido.entradas_pagina); i++) {
             t_entrada_pagina *pagina = list_get(tabla->contenido.entradas_pagina, i);
 
             if (pagina->marco != -1) {
                 void *direccion = memoria_principal + pagina->marco * config_data_memoria.TAM_PAGINA;
-                guardar_pagina_en_swap( pid, pagina->numero_pagina, direccion);
+
+                log_info(logger_memoria, "Suspender PID %d - Página %d → Marco %d → SWAP", pid, pagina->numero_pagina, pagina->marco);
+
+                guardar_pagina_en_swap(pid, pagina->numero_pagina, direccion);
 
                 marcos_libres[pagina->marco] = true;
                 pagina->marco = -1;
                 pagina->usado = 0;
 
-                log_info(logger_memoria, "PID %d - Página %d movida a SWAP", pid, pagina->numero_pagina);
+                log_info(logger_memoria, "PID %d - Página %d movida a SWAP y marco liberado", pid, pagina->numero_pagina);
             }
         }
 
-    } 
-    else {
+    } else {
         for (int i = 0; i < list_size(tabla->contenido.tablas_hijas); i++) {
             t_nivel_tabla *subtabla = list_get(tabla->contenido.tablas_hijas, i);
             suspender_proceso(pid, subtabla);
         }
     }
-
 }
+
+
 
 void guardar_pagina_en_swap(int pid, int nro_pagina, void *contenido) {
     pthread_mutex_lock(&swap->mutex);
@@ -648,13 +656,27 @@ void guardar_pagina_en_swap(int pid, int nro_pagina, void *contenido) {
             usleep(config_data_memoria.RETARDO_SWAP * 1000);
             fwrite(contenido, swap->tam_pagina, 1, swap->archivo);
             fflush(swap->archivo);
+            // fsync(fileno(swap->archivo)); // (opcional) Para asegurar persistencia real
 
-            // Registrar la página en la lista
+            // Verificamos si ya existía una entrada de esa página para evitar duplicados
+            for (int j = 0; j < list_size(paginas_en_swap); j++) {
+                t_pagina_swap *existente = list_get(paginas_en_swap, j);
+                if (existente->pid == pid && existente->nro_pagina == nro_pagina) {
+                    log_warning(logger_memoria, "SWAP: PID %d - Página %d ya estaba en SWAP. Se actualizará frame a %d", pid, nro_pagina, i);
+                    existente->frame_swap = i; // Actualizamos el frame
+                    pthread_mutex_unlock(&swap->mutex);
+                    return;
+                }
+            }
+
+            // Registrar la nueva página
             t_pagina_swap *pagina = malloc(sizeof(t_pagina_swap));
             pagina->pid = pid;
             pagina->nro_pagina = nro_pagina;
             pagina->frame_swap = i;
             list_add(paginas_en_swap, pagina);
+
+            log_info(logger_memoria, "SWAP: PID %d - Página %d guardada en frame %d", pid, nro_pagina, i);
 
             pthread_mutex_unlock(&swap->mutex);
             return;
@@ -662,25 +684,40 @@ void guardar_pagina_en_swap(int pid, int nro_pagina, void *contenido) {
     }
 
     // No había espacio
-    log_error(logger_memoria, "No hay espacio en SWAP para guardar página %u del PID %u", nro_pagina, pid);
+    log_error(logger_memoria, "SWAP: No hay espacio para guardar página %u del PID %u", nro_pagina, pid);
     pthread_mutex_unlock(&swap->mutex);
 }
 
 
 
+
 void reanudar_proceso(int pid, t_nivel_tabla *tabla) {
+    if (!tabla) {
+        log_error(logger_memoria, "PID %d - No se encontró tabla para reanudar", pid);
+        return;
+    }
+
     if (tabla->es_hoja) {
         for (int i = 0; i < list_size(tabla->contenido.entradas_pagina); i++) {
             t_entrada_pagina *pagina = list_get(tabla->contenido.entradas_pagina, i);
 
             if (pagina->marco == -1) {
-                int marco = obtener_marco_por_pid(pid); // función que devuelve un índice libre
+                int marco = obtener_marco_por_pid(pid);
                 if (marco == -1) {
                     log_error(logger_memoria, "No hay marcos libres para desuspender PID %d", pid);
                     return;
                 }
 
                 void *contenido = cargar_pagina_desde_swap(pid, pagina->numero_pagina);
+
+                log_info(logger_memoria, "marco %d y contenido %p", marco, contenido);
+
+                if (!contenido) {
+                    log_error(logger_memoria, "No se pudo recuperar PID %d - Página %d desde SWAP", pid, pagina->numero_pagina);
+                    marcos_libres[marco] = false; // liberá el marco porque no lo usaste
+                    continue;
+                }
+
                 memcpy(memoria_principal + marco * config_data_memoria.TAM_PAGINA,
                        contenido, config_data_memoria.TAM_PAGINA);
                 free(contenido);
@@ -706,11 +743,34 @@ void* cargar_pagina_desde_swap(int pid, int nro_pagina) {
 
     for (int i = 0; i < list_size(paginas_en_swap); i++) {
         t_pagina_swap *pag = list_get(paginas_en_swap, i);
+        if (!pag) continue;
         if (pag->pid == pid && pag->nro_pagina == nro_pagina) {
+
+            if (pag->frame_swap < 0 || pag->frame_swap >= swap->cant_frames) {
+                log_error(logger_memoria, "Frame SWAP fuera de rango (pid %d, pag %d, frame %d)",
+                          pid, nro_pagina, pag->frame_swap);
+                pthread_mutex_unlock(&swap->mutex);
+                return NULL;
+            }
+
             void *contenido = malloc(swap->tam_pagina);
-            fseek(swap->archivo, pag->frame_swap * swap->tam_pagina, SEEK_SET);
-            usleep(config_data_memoria.RETARDO_SWAP);
-            fread(contenido, swap->tam_pagina, 1, swap->archivo);
+            if (!contenido) { pthread_mutex_unlock(&swap->mutex); return NULL; }
+
+            if (fseek(swap->archivo, (long)pag->frame_swap * (long)swap->tam_pagina, SEEK_SET) != 0) {
+                log_error(logger_memoria, "fseek fallo (pid %d, pag %d)", pid, nro_pagina);
+                free(contenido);
+                pthread_mutex_unlock(&swap->mutex);
+                return NULL;
+            }
+
+            usleep((useconds_t)config_data_memoria.RETARDO_SWAP * 1000); // ms -> us
+            size_t leidos = fread(contenido, swap->tam_pagina, 1, swap->archivo);
+            if (leidos != 1) {
+                log_error(logger_memoria, "fread incompleto (pid %d, pag %d)", pid, nro_pagina);
+                free(contenido);
+                pthread_mutex_unlock(&swap->mutex);
+                return NULL;
+            }
 
             pthread_mutex_unlock(&swap->mutex);
             return contenido;
@@ -718,8 +778,9 @@ void* cargar_pagina_desde_swap(int pid, int nro_pagina) {
     }
 
     pthread_mutex_unlock(&swap->mutex);
-    return NULL;
+    return NULL; // no estaba en SWAP
 }
+
 
 // Finaliza un proceso: libera marcos, elimina entradas del diccionario, libera la tabla de paginas y limpia swap (opcional)
 void finalizar_proceso(int pid) {
@@ -1164,8 +1225,15 @@ void procesar_suspension_proceso(t_paquete_kernel* paquete, int cliente_kernel) 
 
 
 void procesar_desuspension_proceso(t_paquete_kernel* paquete, int cliente_kernel) {
-    int pid;
-    memcpy(&pid, paquete->buffer->stream, sizeof(int));
+    int pid, tamanio;
+    int desplazamiento = 0;
+
+    memcpy(&pid, paquete->buffer->stream + desplazamiento, sizeof(int));
+    desplazamiento += sizeof(int);
+    memcpy(&tamanio, paquete->buffer->stream + desplazamiento, sizeof(int));
+    desplazamiento += sizeof(int);
+
+        
 
     log_info(logger_memoria, "Solicitud de des-suspensión de PID %d", pid);
 
