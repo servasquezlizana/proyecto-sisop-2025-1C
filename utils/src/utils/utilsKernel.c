@@ -160,6 +160,7 @@ pcb* crear_pcb(unsigned int pid) {
     nuevo_pcb->me[NEW]++;
     nuevo_pcb->estimacion_anterior = config_kernel_global.ESTIMACION_INICIAL;
     nuevo_pcb->ultima_rafaga_real = 0;
+    nuevo_pcb->tiempo_inicio_burst = 0;
     log_info(logger_kernel, "## (%d) Se crea el proceso - Estado: NEW", nuevo_pcb->pid);
     return nuevo_pcb;
 }
@@ -333,6 +334,9 @@ void enviar_a_cpu(pcb* proceso) {
         eliminar_paquete(paquete);
         return;
     } else {
+        // AÑADIR: Iniciar el cronómetro de la ráfaga
+        proceso->tiempo_inicio_burst = time(NULL);
+        
         // LIMPIAR asignaciones anteriores del mismo PID antes de crear nueva
         pthread_mutex_lock(&mutex_asignaciones);
         
@@ -504,6 +508,13 @@ void* planificador_largo_plazo(void* arg) {
                     list_add(cola_ready, proceso);
                     cambiar_estado(proceso, READY);
                     pthread_mutex_unlock(&mutex_cola_ready);
+                    
+                    // Para SRT, verificar si este proceso debe desalojar uno en ejecución
+                    if (strcmp(config_kernel_global.ALGORITMO_CORTO_PLAZO, "SRT") == 0) {
+                        verificar_desalojo_srt(proceso);
+                    }
+                    
+                    log_info(logger_kernel, "[DEBUG] Señalizando semáforo de procesos en ready");
                     sem_post(&sem_procesos_en_ready);
                     
                     pthread_mutex_lock(&mutex_cola_new);
@@ -538,6 +549,13 @@ void* planificador_largo_plazo(void* arg) {
                     list_add(cola_ready, proceso_min);
                     cambiar_estado(proceso_min, READY);
                     pthread_mutex_unlock(&mutex_cola_ready);
+                    
+                    // Para SRT, verificar si este proceso debe desalojar uno en ejecución
+                    if (strcmp(config_kernel_global.ALGORITMO_CORTO_PLAZO, "SRT") == 0) {
+                        verificar_desalojo_srt(proceso_min);
+                    }
+                    
+                    log_info(logger_kernel, "[DEBUG] Señalizando semáforo de procesos en ready");
                     sem_post(&sem_procesos_en_ready);
                     
                     pthread_mutex_lock(&mutex_cola_new);
@@ -594,11 +612,28 @@ double estimar_rafaga(pcb* proceso) {
            (1 - config_kernel_global.ALPHA) * proceso->estimacion_anterior;
 }
 
+// Calcula el tiempo restante estimado para un proceso que está ejecutando
+double calcular_tiempo_restante(pcb* proceso) {
+    if (proceso->estado_actual != EXEC || proceso->tiempo_inicio_burst == 0) {
+        return estimar_rafaga(proceso); // Si no está ejecutando, devolver estimación completa
+    }
+    
+    time_t ahora = time(NULL);
+    double tiempo_ejecutado_ms = difftime(ahora, proceso->tiempo_inicio_burst) * 1000.0;
+    double estimacion_completa_ms = estimar_rafaga(proceso);
+    double tiempo_restante_ms = estimacion_completa_ms - tiempo_ejecutado_ms;
+    
+    return tiempo_restante_ms > 0 ? tiempo_restante_ms : 0;
+}
+
 // Planificador de corto plazo: selecciona el próximo proceso a ejecutar según el algoritmo configurado
 void* planificador_corto_plazo(void* arg) {
+    log_info(logger_kernel, "[DEBUG] Planificador de corto plazo iniciado");
     while (1) {
+        log_info(logger_kernel, "[DEBUG] Planificador esperando semáforo...");
         // Esperar a que haya procesos en READY
         sem_wait(&sem_procesos_en_ready);
+        log_info(logger_kernel, "[DEBUG] Planificador despertó por semáforo");
 
         // Intentar despachar tantos procesos como CPUs libres tengamos
         while (1) {
@@ -673,39 +708,6 @@ void* planificador_corto_plazo(void* arg) {
             pthread_mutex_unlock(&mutex_cola_ready);
             if (p == NULL) break;
 
-            // Lógica especial para SRT: interrumpir si el nuevo proceso tiene menor estimación
-            if (strcmp(config_kernel_global.ALGORITMO_CORTO_PLAZO, "SRT") == 0) {
-                pthread_mutex_lock(&mutex_cola_exec);
-                
-                // Verificar contra TODOS los procesos ejecutándose en diferentes CPUs
-                bool debe_interrumpir = false;
-                pcb* proceso_a_interrumpir = NULL;
-                
-                for (int i = 0; i < list_size(cola_exec); i++) {
-                    pcb* ejecutando = list_get(cola_exec, i);
-                    if (estimar_rafaga(p) < estimar_rafaga(ejecutando)) {
-                        // Encontramos un proceso que tiene mayor tiempo estimado que el nuevo
-                        debe_interrumpir = true;
-                        proceso_a_interrumpir = ejecutando;
-                        break; // Interrumpir el primero que encontremos que tenga mayor tiempo
-                    }
-                }
-                
-                if (debe_interrumpir && proceso_a_interrumpir) {
-                    log_info(logger_kernel, "Preempción SRT: PID %d interrumpe a PID %d", p->pid, proceso_a_interrumpir->pid);
-                    enviar_interrupcion_a_pid(proceso_a_interrumpir->pid);
-
-                    // Reinsertar el nuevo proceso en READY al frente
-                    pthread_mutex_lock(&mutex_cola_ready);
-                    list_add_in_index(cola_ready, 0, p);
-                    pthread_mutex_unlock(&mutex_cola_ready);
-
-                    pthread_mutex_unlock(&mutex_cola_exec);
-                    continue;
-                }
-                pthread_mutex_unlock(&mutex_cola_exec);
-            }
-            
             // Ahora sí, pasar a EXEC y despachar
             pthread_mutex_lock(&mutex_cola_exec);
             list_add(cola_exec, p);
@@ -883,13 +885,30 @@ void* manejar_cpu_dispatch(void* ptr_socket) {
                     pcb* p = buscar_y_remover_de_exec(pid);
                     pthread_mutex_unlock(&mutex_cola_exec);
 
-                    p->pc = pc;
-
                     if (!p) {
                         log_error(logger_kernel, "No se encontró el PCB en EXEC para PID %d", pid);
                         free(linea);
                         break;
                     }
+
+                    // AÑADIR: Calcular la ráfaga real y actualizar métricas
+                    time_t tiempo_fin_burst = time(NULL);
+                    double rafaga_real_ms = difftime(tiempo_fin_burst, p->tiempo_inicio_burst) * 1000.0; // En milisegundos
+                    
+                    // Guardar la estimación anterior antes de recalcular
+                    double estimacion_anterior_snapshot = p->estimacion_anterior;
+                    
+                    // Actualizar la última ráfaga real del PCB
+                    p->ultima_rafaga_real = rafaga_real_ms;
+                    
+                    // Calcular y actualizar la nueva estimación para la PRÓXIMA vez
+                    p->estimacion_anterior = (config_kernel_global.ALPHA * p->ultima_rafaga_real) +
+                                             ((1 - config_kernel_global.ALPHA) * estimacion_anterior_snapshot);
+                    
+                    log_info(logger_kernel, "PID: %d - Ráfaga real: %.2f ms. Nueva estimación: %.2f ms",
+                             p->pid, rafaga_real_ms, p->estimacion_anterior);
+
+                    p->pc = pc;
 
                     log_info(logger_kernel, "## (%d) - Solicitó syscall", pid);
 
@@ -1538,6 +1557,12 @@ void replanificar_por_fin_de_io(int pid_recibido) {
         list_add(cola_ready, proceso);
         int ready_count = list_size(cola_ready);
         pthread_mutex_unlock(&mutex_cola_ready);
+        
+        // Para SRT, verificar si este proceso debe desalojar uno en ejecución
+        if (strcmp(config_kernel_global.ALGORITMO_CORTO_PLAZO, "SRT") == 0) {
+            verificar_desalojo_srt(proceso);
+        }
+        
         sem_post(&sem_procesos_en_ready);
         
         log_info(logger_kernel, "## (%d) - Terminó operación de I/O - Pasa a READY. READY tiene %d procesos", pid_recibido, ready_count);
@@ -1771,52 +1796,35 @@ void verificar_desalojo_srt(pcb* recien_llegado) {
         return;
     }
 
+    // Asumimos una sola CPU, tomar el primer proceso en EXEC
     pcb* ejecutando = list_get(cola_exec, 0);
-    double rafaga_actual = estimar_rafaga(ejecutando);
-    double rafaga_nueva = estimar_rafaga(recien_llegado);
+
+    // 1. Calcular estimación del nuevo proceso
+    double rafaga_nueva_estimada = estimar_rafaga(recien_llegado);
+
+    // 2. Calcular tiempo restante del proceso en ejecución
+    double rafaga_ejecutando_estimada = estimar_rafaga(ejecutando);
+    time_t ahora = time(NULL);
+    double tiempo_transcurrido_ms = difftime(ahora, ejecutando->tiempo_inicio_burst) * 1000.0;
+    double tiempo_restante_ms = rafaga_ejecutando_estimada - tiempo_transcurrido_ms;
+
+    // Si el tiempo restante es negativo, no desalojar (la estimación fue mala)
+    if (tiempo_restante_ms < 0) {
+        tiempo_restante_ms = 0;
+    }
+
     pthread_mutex_unlock(&mutex_cola_exec);
 
-    if (rafaga_nueva < rafaga_actual) {
-        log_info(logger_kernel, "## (%d) Desalojará a PID=%d por menor ráfaga estimada (%.2f < %.2f)",
-                recien_llegado->pid, ejecutando->pid, rafaga_nueva, rafaga_actual);
+    log_info(logger_kernel, "[SRT-Check] PID %d (est: %.2fms) vs PID %d (rest: %.2fms)",
+             recien_llegado->pid, rafaga_nueva_estimada, ejecutando->pid, tiempo_restante_ms);
 
-        // Buscar id_cpu asociado al pid ejecutando
-        int id_cpu = -1;
-        pthread_mutex_lock(&mutex_asignaciones);
-        for (int i = 0; i < list_size(asignaciones_cpu); i++) {
-            asignacion_cpu_proceso* asignacion = list_get(asignaciones_cpu, i);
-            if (asignacion->pid == ejecutando->pid) {
-                id_cpu = asignacion->id_cpu;
-                break;
-            }
-        }
-        pthread_mutex_unlock(&mutex_asignaciones);
+    // 3. Comparar y desalojar si es necesario
+    if (rafaga_nueva_estimada < tiempo_restante_ms) {
+        log_info(logger_kernel, "## (%d) Desalojará a PID=%d por menor tiempo restante (%.2f < %.2f)",
+                recien_llegado->pid, ejecutando->pid, rafaga_nueva_estimada, tiempo_restante_ms);
 
-        if (id_cpu == -1) {
-            log_error(logger_kernel, "No se encontró una CPU asignada al PID=%d", ejecutando->pid);
-            return;
-        }
-
-        // Buscar socket_interrupt de esa CPU
-        int socket_interrupt = -1;
-        pthread_mutex_lock(&mutex_lista_cpus);
-        for (int i = 0; i < list_size(lista_cpus); i++) {
-            cpu_conexion* cpu = list_get(lista_cpus, i);
-            if (cpu->id_cpu == id_cpu) {
-                socket_interrupt = cpu->socket_interrupt;
-                break;
-            }
-        }
-        pthread_mutex_unlock(&mutex_lista_cpus);
-
-        if (socket_interrupt == -1) {
-            log_error(logger_kernel, "No se encontró el socket_interrupt de la CPU %d", id_cpu);
-            return;
-        }
-
-        int op = INTERRUPCION;
-        send(socket_interrupt, &op, sizeof(int), 0);
-        send(socket_interrupt, &ejecutando->pid, sizeof(int), 0);
+        // Enviar interrupción usando la función existente
+        enviar_interrupcion_a_pid(ejecutando->pid);
     }
 }
 

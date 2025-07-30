@@ -62,6 +62,7 @@ typedef struct {
     char* path_archivo;                      // Path del archivo de instrucciones
     double estimacion_anterior;              // Estimación anterior de ráfaga (para SRT)
     double ultima_rafaga_real;               // Última ráfaga real ejecutada
+    time_t tiempo_inicio_burst;              // Marca de tiempo de inicio de la ráfaga en EXEC
     int tiempo_io;                           // Tiempo de IO 
 } pcb;
 
@@ -238,7 +239,8 @@ pcb* buscar_y_remover_de_exec(int pid);
 // Estimación de ráfaga para SRT
 double estimar_rafaga(pcb* proceso);
 
-// Verificación de desalojo por SRT
+// Funciones para algoritmo SRT
+double calcular_tiempo_restante(pcb* proceso);
 void verificar_desalojo_srt(pcb* recien_llegado);
 
 // Obtención de instrucciones del pseudocódigo
