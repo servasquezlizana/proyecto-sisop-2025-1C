@@ -43,7 +43,7 @@ config_memoria inicializarConfiguracionMemoria(){
 //Inicializo las estructuras de Marcos totales, Marcos libres
 // Los diccionarios y mutex de Pseudocodigo, Marcos por PID, Tablas por Proceso, Swap y Metricas por PID
 void inicializar_estructuras_memoria() {
-    total_marcos = (1024*1024) / config_data_memoria.TAM_PAGINA;
+    total_marcos = config_data_memoria.TAM_MEMORIA / config_data_memoria.TAM_PAGINA;
     marcos_libres = malloc(total_marcos * sizeof(bool));
 
     if (marcos_libres == NULL) {
@@ -617,7 +617,6 @@ void suspender_proceso(int pid, t_nivel_tabla *tabla) {
         for (int i = 0; i < list_size(tabla->contenido.entradas_pagina); i++) {
             t_entrada_pagina *pagina = list_get(tabla->contenido.entradas_pagina, i);
 
-            if (pagina->marco != -1) {
                 void *direccion = memoria_principal + pagina->marco * config_data_memoria.TAM_PAGINA;
 
                 log_info(logger_memoria, "Suspender PID %d - Página %d → Marco %d → SWAP", pid, pagina->numero_pagina, pagina->marco);
@@ -646,11 +645,6 @@ void suspender_proceso(int pid, t_nivel_tabla *tabla) {
                     }
                     pthread_mutex_unlock(&marcos_mtx);
                     free(pid_str);
-
-                    log_info(logger_memoria, "PID %d - Página %d movida a SWAP y marco %d liberado", pid, pagina->numero_pagina, marco_liberado);
-                } else {
-                    log_error(logger_memoria, "PID %d - No se pudo mover página %d a SWAP. Se conserva en RAM.", pid, pagina->numero_pagina);
-                }
             }
         }
 
@@ -672,8 +666,6 @@ bool guardar_pagina_en_swap(int pid, int nro_pagina, void *contenido) {
     for (int i = 0; i < swap->cant_frames; i++) {
         if (!swap->bitmap_frames[i]) disponibles++;
     }
-    log_info(logger_memoria, "SWAP disponible: %d/%d frames libres antes de guardar PID %d página %d",
-             disponibles, swap->cant_frames, pid, nro_pagina);
 
     for (int i = 0; i < swap->cant_frames; i++) {
         if (!swap->bitmap_frames[i]) {
@@ -701,8 +693,6 @@ bool guardar_pagina_en_swap(int pid, int nro_pagina, void *contenido) {
             pagina->nro_pagina = nro_pagina;
             pagina->frame_swap = i;
             list_add(paginas_en_swap, pagina);
-
-            log_info(logger_memoria, "SWAP: PID %d - Página %d guardada en frame %d", pid, nro_pagina, i);
 
             pthread_mutex_unlock(&swap->mutex);
             return true;
@@ -735,8 +725,6 @@ void reanudar_proceso(int pid, t_nivel_tabla *tabla) {
 
                 void *contenido = cargar_pagina_desde_swap(pid, pagina->numero_pagina);
 
-                log_info(logger_memoria, "marco %d y contenido %p", marco, contenido);
-
                 if (!contenido) {
                     log_error(logger_memoria, "No se pudo recuperar PID %d - Página %d desde SWAP", pid, pagina->numero_pagina);
                     marcos_libres[marco] = false; // liberá el marco porque no lo usaste
@@ -751,8 +739,6 @@ void reanudar_proceso(int pid, t_nivel_tabla *tabla) {
                 pagina->usado = 1;
                 marcos_libres[marco] = false;
 
-                log_info(logger_memoria, "PID %d - Página %d traída de SWAP a marco %d",
-                         pid, pagina->numero_pagina, marco);
             }
         }
     } else {
@@ -803,7 +789,7 @@ void* cargar_pagina_desde_swap(int pid, int nro_pagina) {
     }
 
     pthread_mutex_unlock(&swap->mutex);
-    return NULL; // no estaba en SWAP
+    return NULL; 
 }
 
 
