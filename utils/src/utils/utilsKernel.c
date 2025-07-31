@@ -278,6 +278,9 @@ void* serializar_pcb(pcb* proceso, int* bytes) {
 }
 
 // Envía un PCB serializado a la CPU por el socket de dispatch
+// Variable global para rotación de CPUs
+static int ultimo_cpu_usado = -1;
+
 void enviar_a_cpu(pcb* proceso) {
     int size;
     void* buffer = serializar_pcb(proceso, &size);
@@ -293,7 +296,7 @@ void enviar_a_cpu(pcb* proceso) {
     int socket_destino = -1;
     int id_cpu = -1;
 
-    // Buscar una CPU libre
+    // Buscar una CPU libre con distribución round-robin
     pthread_mutex_lock(&mutex_lista_cpus);
     
     // Debug: mostrar estado de todas las CPUs
@@ -303,14 +306,22 @@ void enviar_a_cpu(pcb* proceso) {
         log_info(logger_kernel, "[DEBUG] CPU %d: ocupada=%s", cpu_debug->id_cpu, cpu_debug->ocupada ? "SI" : "NO");
     }
     
-    for (int i = 0; i < list_size(lista_cpus); i++) {
-        cpu_conexion* cpu = list_get(lista_cpus, i);
+    int total_cpus = list_size(lista_cpus);
+    int intentos = 0;
+    
+    // Implementar round-robin para distribución de CPUs
+    while (intentos < total_cpus) {
+        ultimo_cpu_usado = (ultimo_cpu_usado + 1) % total_cpus;
+        cpu_conexion* cpu = list_get(lista_cpus, ultimo_cpu_usado);
+        
         if (!cpu->ocupada) {
             cpu->ocupada = true;
             socket_destino = cpu->socket_dispatch;
             id_cpu = cpu->id_cpu;
+            log_info(logger_kernel, "[DEBUG] CPU %d seleccionada para PID=%d (round-robin)", id_cpu, proceso->pid);
             break;
         }
+        intentos++;
     }
     pthread_mutex_unlock(&mutex_lista_cpus);
 
@@ -648,13 +659,18 @@ void* planificador_corto_plazo(void* arg) {
             // Verificar si hay CPU libre antes de tomar proceso
             int cpu_libre = -1;
             pthread_mutex_lock(&mutex_lista_cpus);
+            int cpus_libres = 0;
             for (int i = 0; i < list_size(lista_cpus); i++) {
                 cpu_conexion* cpu = list_get(lista_cpus, i);
                 if (!cpu->ocupada) {
-                    cpu_libre = cpu->id_cpu;
-                    break;
+                    cpus_libres++;
+                    if (cpu_libre == -1) {
+                        cpu_libre = cpu->id_cpu;
+                    }
                 }
             }
+            log_info(logger_kernel, "[DEBUG] CPUs libres: %d/%d, usando CPU %d", 
+                     cpus_libres, list_size(lista_cpus), cpu_libre);
             pthread_mutex_unlock(&mutex_lista_cpus);
             
             if (cpu_libre == -1) {
@@ -673,29 +689,6 @@ void* planificador_corto_plazo(void* arg) {
             }
 
             if (strcmp(config_kernel_global.ALGORITMO_CORTO_PLAZO, "FIFO") == 0) {
-                // POLÍTICA DE YIELD JUSTO: Si hay muchos procesos en READY, verificar si el primero 
-                // es un proceso que acaba de hacer INIT_PROC (para darle chance a los hijos)
-                if (list_size(cola_ready) > 1) {
-                    pcb* primer_proceso = list_get(cola_ready, 0);
-                    
-                    // Verificar si hay procesos con PID más alto (hijos) esperando
-                    bool hay_hijos_esperando = false;
-                    for (int i = 1; i < list_size(cola_ready); i++) {
-                        pcb* proceso_check = list_get(cola_ready, i);
-                        if (proceso_check->pid > primer_proceso->pid) {
-                            hay_hijos_esperando = true;
-                            break;
-                        }
-                    }
-                    
-                    // Si el primer proceso es un "padre" y hay hijos esperando, rotar la cola una vez
-                    if (hay_hijos_esperando && primer_proceso->pid == 0) {
-                        log_info(logger_kernel, "[DEBUG] YIELD: PID=0 rotado para dar oportunidad a procesos hijos");
-                        pcb* proceso_rotado = list_remove(cola_ready, 0);
-                        list_add(cola_ready, proceso_rotado); // Mover al final
-                    }
-                }
-                
                 p = list_remove(cola_ready, 0);
                 if (p) log_info(logger_kernel, "[DEBUG] Planificador FIFO tomó PID=%d", p->pid);
 
@@ -969,36 +962,31 @@ void* manejar_cpu_dispatch(void* ptr_socket) {
                         
                         // Debug: mostrar estado después de terminar proceso
                         debug_mostrar_estado_colas();
-                    }else if (strcmp(partes[0], "INIT_PROC") == 0) {
+                    } else if (strcmp(partes[0], "INIT_PROC") == 0) {
                         char* archivo = partes[1];
                         int tamanio = atoi(partes[2]);
                         
                         // Solo crear el nuevo proceso hijo
                         crear_nuevo_proceso(archivo, tamanio);
                         
-                        // El proceso padre (p) NO cambia de estado y sigue ejecutándose en la CPU
-                        // Devolver el PCB actualizado DIRECTAMENTE a la CPU (no usar enviar_a_cpu)
-                        log_info(logger_kernel, "[DEBUG] INIT_PROC: PID=%d creó proceso hijo y continúa ejecutando", p->pid);
+                        // El proceso padre debe volver a READY para permitir que otros procesos usen la CPU
+                        log_info(logger_kernel, "[DEBUG] INIT_PROC: PID=%d creó proceso hijo y vuelve a READY", p->pid);
                         
-                        // Devolver el proceso a EXEC y serializar PCB para envío directo
-                        pthread_mutex_lock(&mutex_cola_exec);
-                        list_add(cola_exec, p);
-                        pthread_mutex_unlock(&mutex_cola_exec);
+                        // Liberar la CPU primero
+                        liberar_cpu_de_proceso(p->pid);
                         
-                        // Enviar PCB directamente al socket de la CPU sin liberar/reasignar
-                        int size;
-                        void* buffer = serializar_pcb(p, &size);
+                        // Mover el proceso padre a READY
+                        pthread_mutex_lock(&mutex_cola_ready);
+                        list_add(cola_ready, p);
+                        cambiar_estado(p, READY);
+                        pthread_mutex_unlock(&mutex_cola_ready);
                         
-                        t_paquete* paquete = crear_paquete();
-                        paquete->codigo_operacion = PROCESSO;
-                        agregar_a_paquete(paquete, buffer, size);
+                        // Para SRT, verificar si este proceso debe desalojar uno en ejecución
+                        if (strcmp(config_kernel_global.ALGORITMO_CORTO_PLAZO, "SRT") == 0) {
+                            verificar_desalojo_srt(p);
+                        }
                         
-                        // Enviar directamente al socket actual (socket_cpu)
-                        enviar_paquete(paquete, socket_cpu, logger_kernel);
-                        log_info(logger_kernel, "[DEBUG] PCB PID=%d enviado de vuelta a CPU para continuar", p->pid);
-                        
-                        eliminar_paquete(paquete);
-                        free(buffer);
+                        sem_post(&sem_procesos_en_ready);
                     }
 
                     string_array_destroy(partes);
@@ -1250,6 +1238,14 @@ void bloquear_por_io(pcb* p, t_dispositivo_io* disp, int tiempo) {
 
     pthread_mutex_unlock(&mutex_asignaciones);
     pthread_mutex_unlock(&mutex_lista_cpus);
+    
+    // Notificar al planificador que hay una CPU libre
+    pthread_mutex_lock(&mutex_cola_ready);
+    if (!list_is_empty(cola_ready)) {
+        sem_post(&sem_procesos_en_ready);
+        log_info(logger_kernel, "[DEBUG] CPU liberada por IO - notificando planificador");
+    }
+    pthread_mutex_unlock(&mutex_cola_ready);
 
     // Mover el proceso a BLOCKED
     pthread_mutex_lock(&mutex_cola_blocked);
@@ -1621,8 +1617,9 @@ void crear_nuevo_proceso(char* archivo, int tamanio) {
     log_info(logger_kernel, "## (%d) - INIT_PROC: Proceso agregado a NEW (tamaño=%d). NEW tiene %d procesos",
              nuevo->pid, tamanio, tamanio_cola_new);
 
-    // IMPORTANTE: NO llamamos a sem_post aquí.
-    // El largo plazo se activará manualmente con iniciar_planificacion_largo_plazo()
+    // CRÍTICO: Señalizar al planificador de largo plazo que hay un nuevo proceso
+    log_info(logger_kernel, "[DEBUG] Señalizando planificador de largo plazo - nuevo proceso en NEW");
+    sem_post(&sem_procesos_en_new_o_suspended_ready);
 }
 
 
@@ -1790,41 +1787,57 @@ void verificar_desalojo_srt(pcb* recien_llegado) {
     if (strcmp(config_kernel_global.ALGORITMO_CORTO_PLAZO, "SRT") != 0)
         return;
 
+    // Limitar frecuencia de verificaciones para evitar overhead excesivo
+    static time_t ultima_verificacion = 0;
+    time_t ahora = time(NULL);
+    if (difftime(ahora, ultima_verificacion) < 0.1) { // Máximo una verificación cada 100ms
+        return;
+    }
+    ultima_verificacion = ahora;
+
     pthread_mutex_lock(&mutex_cola_exec);
     if (list_is_empty(cola_exec)) {
         pthread_mutex_unlock(&mutex_cola_exec);
         return;
     }
 
-    // Asumimos una sola CPU, tomar el primer proceso en EXEC
-    pcb* ejecutando = list_get(cola_exec, 0);
-
-    // 1. Calcular estimación del nuevo proceso
+    // Multi-CPU: Buscar el proceso con mayor tiempo restante que sea > estimación del nuevo
+    pcb* proceso_a_desalojar = NULL;
+    double mayor_tiempo_restante = -1;
     double rafaga_nueva_estimada = estimar_rafaga(recien_llegado);
-
-    // 2. Calcular tiempo restante del proceso en ejecución
-    double rafaga_ejecutando_estimada = estimar_rafaga(ejecutando);
-    time_t ahora = time(NULL);
-    double tiempo_transcurrido_ms = difftime(ahora, ejecutando->tiempo_inicio_burst) * 1000.0;
-    double tiempo_restante_ms = rafaga_ejecutando_estimada - tiempo_transcurrido_ms;
-
-    // Si el tiempo restante es negativo, no desalojar (la estimación fue mala)
-    if (tiempo_restante_ms < 0) {
-        tiempo_restante_ms = 0;
+    
+    for (int i = 0; i < list_size(cola_exec); i++) {
+        pcb* ejecutando = list_get(cola_exec, i);
+        
+        // Calcular tiempo restante del proceso en ejecución
+        double rafaga_ejecutando_estimada = estimar_rafaga(ejecutando);
+        double tiempo_transcurrido_ms = difftime(ahora, ejecutando->tiempo_inicio_burst) * 1000.0;
+        double tiempo_restante_ms = rafaga_ejecutando_estimada - tiempo_transcurrido_ms;
+        
+        // Si el tiempo restante es negativo, ajustar a 0
+        if (tiempo_restante_ms < 0) {
+            tiempo_restante_ms = 0;
+        }
+        
+        // Si el nuevo proceso tiene menor estimación que el tiempo restante
+        // y este tiempo restante es el mayor encontrado hasta ahora
+        if (rafaga_nueva_estimada < tiempo_restante_ms && tiempo_restante_ms > mayor_tiempo_restante) {
+            mayor_tiempo_restante = tiempo_restante_ms;
+            proceso_a_desalojar = ejecutando;
+        }
     }
 
     pthread_mutex_unlock(&mutex_cola_exec);
 
-    log_info(logger_kernel, "[SRT-Check] PID %d (est: %.2fms) vs PID %d (rest: %.2fms)",
-             recien_llegado->pid, rafaga_nueva_estimada, ejecutando->pid, tiempo_restante_ms);
+    if (proceso_a_desalojar) {
+        log_info(logger_kernel, "[SRT-Check] PID %d (est: %.2fms) vs PID %d (rest: %.2fms)",
+                 recien_llegado->pid, rafaga_nueva_estimada, proceso_a_desalojar->pid, mayor_tiempo_restante);
 
-    // 3. Comparar y desalojar si es necesario
-    if (rafaga_nueva_estimada < tiempo_restante_ms) {
         log_info(logger_kernel, "## (%d) Desalojará a PID=%d por menor tiempo restante (%.2f < %.2f)",
-                recien_llegado->pid, ejecutando->pid, rafaga_nueva_estimada, tiempo_restante_ms);
+                recien_llegado->pid, proceso_a_desalojar->pid, rafaga_nueva_estimada, mayor_tiempo_restante);
 
         // Enviar interrupción usando la función existente
-        enviar_interrupcion_a_pid(ejecutando->pid);
+        enviar_interrupcion_a_pid(proceso_a_desalojar->pid);
     }
 }
 
@@ -1839,6 +1852,14 @@ void registrar_cpu_dispatch(int socket_dispatch, int id_cpu) {
     pthread_mutex_lock(&mutex_lista_cpus);
     list_add(lista_cpus, cpu);
     log_info(logger_kernel, "CPU %d registrada en DISPATCH. Total CPUs: %d", id_cpu, list_size(lista_cpus));
+    
+    // Mostrar estado de todas las CPUs
+    for (int i = 0; i < list_size(lista_cpus); i++) {
+        cpu_conexion* cpu_debug = list_get(lista_cpus, i);
+        log_info(logger_kernel, "[DEBUG] CPU %d: ocupada=%s, dispatch=%d, interrupt=%d", 
+                 cpu_debug->id_cpu, cpu_debug->ocupada ? "SI" : "NO",
+                 cpu_debug->socket_dispatch, cpu_debug->socket_interrupt);
+    }
 
     // Intentar asociar sockets INTERRUPT pendientes
     for (int i = 0; i < list_size(sockets_interrupt_pendientes); i++) {
