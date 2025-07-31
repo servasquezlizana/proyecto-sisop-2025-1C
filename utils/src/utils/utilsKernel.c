@@ -1337,7 +1337,7 @@ void* hilo_esperar_respuesta_io(void* args) {
     log_info(logger_kernel, "[DEBUG IO] Respuesta recibida de dispositivo %s: PID=%d (esperado=%d), res=%zd", disp->nombre, pid_recibido, pid_esperado, res);
     
     if (res <= 0) {
-        if (res <= 0) {
+        if (res == 0) {
             log_error(logger_kernel, "Dispositivo IO '%s' se desconectó durante operación de PID %d", disp->nombre, pid_esperado);
         } else {
             log_error(logger_kernel, "Timeout o error en dispositivo IO '%s' para PID %d", disp->nombre, pid_esperado);
