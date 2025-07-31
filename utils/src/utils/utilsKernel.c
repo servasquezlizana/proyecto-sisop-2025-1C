@@ -534,7 +534,7 @@ void* planificador_largo_plazo(void* arg) {
                 }
             }
         } 
-        else if (strcmp(config_kernel_global.ALGORITMO_INGRESO_A_READY, "PROCESO_MAS_CHICO_PRIMERO") == 0) {
+        else if (strcmp(config_kernel_global.ALGORITMO_INGRESO_A_READY, "PMCP") == 0) {
             // PROCESO_MAS_CHICO_PRIMERO: procesar por tamaño ascendente
             while (!list_is_empty(cola_new)) {
                 // Buscar el proceso más chico
@@ -1337,46 +1337,72 @@ void* hilo_esperar_respuesta_io(void* args) {
     log_info(logger_kernel, "[DEBUG IO] Respuesta recibida de dispositivo %s: PID=%d (esperado=%d), res=%zd", disp->nombre, pid_recibido, pid_esperado, res);
     
     if (res <= 0) {
-        if (res == 0) {
+        if (res <= 0) {
             log_error(logger_kernel, "Dispositivo IO '%s' se desconectó durante operación de PID %d", disp->nombre, pid_esperado);
         } else {
             log_error(logger_kernel, "Timeout o error en dispositivo IO '%s' para PID %d", disp->nombre, pid_esperado);
         }
+
         // Desconexión del dispositivo detectada
         log_warning(logger_kernel, "Se desconectó el dispositivo IO '%s' (socket %d)", disp->nombre, socket_io);
 
-        // el proceso pasa a EXIT
+        // el proceso pasa a EXIT, lo busco primero en BLOCKED
         pthread_mutex_lock(&mutex_cola_blocked);
         pcb* p = buscar_y_remover_de_lista_por_pid(cola_blocked, pid_esperado);
         pthread_mutex_unlock(&mutex_cola_blocked);
-        
-        if (p != NULL){
+
+        // Si no está en BLOCKED, pruebo en SUSPENDED_BLOCKED
+        if (p == NULL) {
+            pthread_mutex_lock(&mutex_cola_suspended_blocked);
+            p = buscar_y_remover_de_lista_por_pid(cola_suspended_blocked, pid_esperado);
+            pthread_mutex_unlock(&mutex_cola_suspended_blocked);
+        }
+
+        if (p != NULL) {
             pthread_mutex_lock(&mutex_cola_exit);
             cambiar_estado(p, EXIT);
             list_add(cola_exit, p);
             pthread_mutex_unlock(&mutex_cola_exit);
 
             imprimir_metricas(p);
+            liberar_cpu_y_asignacion_de_proceso(p->pid);
             notificar_finalizacion_a_memoria(p->pid);
+        } else {
+            log_error(logger_kernel, "El proceso %d no estaba ni en BLOCKED ni en SUSPENDED_BLOCKED", p->pid);
         }
         if (!list_is_empty(disp->cola_espera)) {
-            // Busco si hay otro dispositivo (distinto socket) para trasnferirle los procesos en espera, si no hay, vaciar la cola de espera para el dispositivo IO desconectado
+            // Busco si hay otro dispositivo (distinto socket) para transferirle los procesos en espera, si no hay, vaciar la cola de espera para el dispositivo IO desconectado
             t_dispositivo_io* otro = buscar_otro_dispositivo_io_optimo(disp->nombre, disp->socket);
-            if(otro == NULL){
+            if (otro == NULL) {
                 log_info(logger_kernel, "No hay otro dispositivo IO activo con nombre %s", disp->nombre);
                 pthread_mutex_lock(&mutex_lista_dispositivos_io);
                 while (!list_is_empty(disp->cola_espera)) {
-                    pthread_mutex_lock(&mutex_cola_exit);
                     pcb* proceso = list_remove(disp->cola_espera, 0);
-                    cambiar_estado(proceso, EXIT);
-                    list_add(cola_exit, proceso);
-                    pthread_mutex_unlock(&mutex_cola_exit);
-                    imprimir_metricas(proceso);
-                    notificar_finalizacion_a_memoria(proceso->pid);
+
+                    pthread_mutex_lock(&mutex_cola_blocked);
+                    pcb* p = buscar_y_remover_de_lista_por_pid(cola_blocked, proceso->pid);
+                    pthread_mutex_unlock(&mutex_cola_blocked);
+
+                    if (p == NULL) {
+                        pthread_mutex_lock(&mutex_cola_suspended_blocked);
+                        p = buscar_y_remover_de_lista_por_pid(cola_suspended_blocked, proceso->pid);
+                        pthread_mutex_unlock(&mutex_cola_suspended_blocked);
+                    }
+                    if (p != NULL) {
+                        pthread_mutex_lock(&mutex_cola_exit);
+                        cambiar_estado(proceso, EXIT);
+                        list_add(cola_exit, proceso);
+                        pthread_mutex_unlock(&mutex_cola_exit);
+
+                        imprimir_metricas(proceso);
+                        liberar_cpu_y_asignacion_de_proceso(proceso->pid);
+                        notificar_finalizacion_a_memoria(proceso->pid);
+                    } else {
+                        log_error(logger_kernel, "El proceso %d no estaba ni en BLOCKED ni en SUSPENDED_BLOCKED", proceso->pid);
+                    }
                 }
-                eliminar_dispositivo_io(disp);
                 pthread_mutex_unlock(&mutex_lista_dispositivos_io);
-                return NULL;
+                eliminar_dispositivo_io(disp);
             } else {
                 log_info(logger_kernel, "Se encontró otra instancia activa del dispositivo %s en socket %d", otro->nombre, otro->socket);
                 transferir_cola_espera(disp, otro);
@@ -1384,6 +1410,8 @@ void* hilo_esperar_respuesta_io(void* args) {
                 eliminar_dispositivo_io(disp);
                 activar_dispositivo_io(otro);
             }
+        } else {
+            eliminar_dispositivo_io(disp);
         }
 
     } else {
