@@ -151,8 +151,8 @@ void cicloDeEjecucion()
             chequeoInterrupcion(pid_pc->pid);
             free(cmdLine);
         }
-        free(pid_pc);
         limpiar_cache_por_desalojo();
+        free(pid_pc);
     }
     return;
 }
@@ -182,7 +182,7 @@ void decodeExecute(char* cmdLine)
             pid_pc->pc = strtoul(cmd[1], NULL, 10);
             break;
         default:
-            log_info(logger_obligatorio_cpu, "## %s ## PID: %d - Ejecutando: %s - %s", identificador, pid_pc->pid, cmd[0], cmd[1]);
+            log_info(logger_obligatorio_cpu, "## %s ## PID: %d - Ejecutando: %s - %s %s", identificador, pid_pc->pid, cmd[0], cmd[1], cmd[2]);
             if(instr_code != EXIT) pid_pc->pc++;
             enviarPaqueteKernel(fd_conexion_server_dispatch, SYSCALL, cmdLine);
             ciclo = 0;
@@ -219,6 +219,8 @@ void ejecutar_operacion_write_read(char* direccion_logica, char* datos, char* ta
     char* desplazamiento_char = string_itoa(desplazamiento);
     string_append(&direccion_logica_char, desplazamiento_char);
     free(desplazamiento_char);
+
+    printf("%s\n", direccion_logica_char);
 
     char* marco_str = string_new();
 
@@ -261,6 +263,9 @@ void ejecutar_operacion_write_read(char* direccion_logica, char* datos, char* ta
 
     /* Cache */
     if(cache_habilitada){ //CACHE HABILITADA
+        
+        usleep(retardo_cache);
+        
         int indice_cache = find_pagina_in_cache(nro_pagina);
 
         if (indice_cache != -1)
@@ -271,7 +276,6 @@ void ejecutar_operacion_write_read(char* direccion_logica, char* datos, char* ta
 
             if(caso == READ){
                 char* contenido_leido = string_substring(contenido_actual, desplazamiento, atoi(tamanio));
-                printf("%s\n", contenido_leido);
                 log_info(logger_obligatorio_cpu, "## %s ## PID: %d - Acción: Lectura - Dirección Física: %s - Valor: %s", identificador, pid_pc->pid, df_log, contenido_leido);
                 free(contenido_leido);
             }else if(caso == WRITE){
@@ -293,7 +297,6 @@ void ejecutar_operacion_write_read(char* direccion_logica, char* datos, char* ta
 
             if(caso == READ){
                 char* contenido_leido = string_substring(pagina_completa, desplazamiento, atoi(tamanio));
-                printf("%s\n", contenido_leido);
                 log_info(logger_obligatorio_cpu, "## %s ## PID: %d - Acción: Lectura - Dirección Física: %s - Valor: %s", identificador, pid_pc->pid, df_log, contenido_leido);
                 free(contenido_leido);
             }else if(caso == WRITE){
@@ -379,7 +382,7 @@ static void escribir_pagina_sucia_a_memoria(int indice_victima)
         log_info(logger_obligatorio_cpu, "PID: %d - Memory Update - Página: %d - Frame: %d", pid_pc->pid, cache_memoria[indice_victima].pagina, cache_memoria[indice_victima].marco);
         
         // Aquí asumimos que tienes un opcode ACTUALIZAR_PAG_COMPLETA que espera PID, marco y contenido.
-        enviarPaqueteMemoria(fd_conexion_server_memoria, ACTUALIZAR_MEM, &(pid_pc->pid), &(cache_memoria[indice_victima].marco), cache_memoria[indice_victima].contenido);
+        enviarPaqueteMemoria(fd_conexion_server_memoria, ACTUALIZAR_MEM, NULL, &(cache_memoria[indice_victima].marco), cache_memoria[indice_victima].contenido);
         void* OKKk = recibirPaqueteMemoria(fd_conexion_server_memoria);
         free(OKKk); // Esperar confirmación
     }
@@ -556,13 +559,13 @@ void enviarPaqueteMemoria(int fd_conexion, int instruccion, void* valoresAEnviar
         break;
 
     case ACTUALIZAR_MEM: //ACA ENVIO PID, MARCO Y EL CONTENIDO DE UNA PAGINA COMPLETA
-        int* pid = (int*) valoresAEnviar;
+        int pid = pid_pc->pid;
         int* marco = (int*) masValores;
         char* contenido = (char*) yMasValores;
         int contenido_length = tam_pags;
         buffer->size = 3 * sizeof(uint32_t) + contenido_length;
         buffer->stream = malloc(buffer->size);
-        memcpy(buffer->stream + desplazamiento, pid, sizeof(uint32_t));
+        memcpy(buffer->stream + desplazamiento, &pid, sizeof(uint32_t));
         desplazamiento += sizeof(uint32_t);
         memcpy(buffer->stream + desplazamiento, marco, sizeof(uint32_t));
         desplazamiento += sizeof(uint32_t);
