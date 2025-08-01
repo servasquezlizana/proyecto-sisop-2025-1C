@@ -104,7 +104,7 @@ typedef struct {
     pthread_mutex_t mutex;      
     int tam_pagina;
     int cant_frames;          
-    bool* bitmap_frames;       // Bitmap de páginas libres/ocupadas
+    bool* bitmap_frames;       // Bitmap de bloque libres/ocupadas
 } t_swap_manager;
 
 typedef struct {

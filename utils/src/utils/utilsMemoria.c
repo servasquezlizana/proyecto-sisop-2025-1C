@@ -503,6 +503,7 @@ void asignar_marcos_a_tabla(t_nivel_tabla* tabla, int paginas_necesarias, int* p
                 if (marcos_libres[m]) { 
                     entrada->marco = m;
                     marcos_libres[m] = false; 
+                    memset(memoria_principal + m * config_data_memoria.TAM_PAGINA, 0, config_data_memoria.TAM_PAGINA);
                     (*paginas_asignadas)++;
 
                     
