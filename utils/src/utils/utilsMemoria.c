@@ -83,7 +83,9 @@ int iniciarServidorMemoria(int puerto)
     hints.ai_socktype = SOCK_STREAM;
     hints.ai_flags = AI_PASSIVE;
 
-getaddrinfo(NULL, string_itoa(puerto), &hints, &servinfo);
+    char* puerto_srt = string_itoa(puerto);
+    getaddrinfo(NULL, puerto_srt, &hints, &servinfo);
+    free(puerto_srt);
 
     // Creamos el socket de escucha del servidor
 

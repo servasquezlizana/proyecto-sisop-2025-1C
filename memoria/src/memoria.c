@@ -146,7 +146,10 @@ int main()
             send(cliente, &envidado, sizeof(int), 0);
 
             pthread_t hilo_kernel;
-            pthread_create(&hilo_kernel, NULL, gestionar_hilo_kernel, &cliente);
+            int* fd = malloc(sizeof(int));
+            *fd = cliente;
+            
+            pthread_create(&hilo_kernel, NULL, gestionar_hilo_kernel, fd);
             pthread_detach(hilo_kernel);
             continue;
         }
