@@ -134,7 +134,6 @@ void cicloDeEjecucion()
 {
     while(1)
     {
-        log_info(logger_cpu, "Esperando PCB del Kernel...");
         pid_pc = NULL;
         pid_pc = (PID_PC*)recibirPaqueteKernel(fd_conexion_server_dispatch);
         if (pid_pc == NULL) {
@@ -182,7 +181,8 @@ void decodeExecute(char* cmdLine)
             pid_pc->pc = strtoul(cmd[1], NULL, 10);
             break;
         default:
-            log_info(logger_obligatorio_cpu, "## %s ## PID: %d - Ejecutando: %s - %s %s", identificador, pid_pc->pid, cmd[0], cmd[1], cmd[2]);
+            if(instr_code == EXIT || instr_code == DUMP_MEMORY) log_info(logger_obligatorio_cpu, "## %s ## PID: %d - Ejecutando: %s", identificador, pid_pc->pid, cmd[0]);
+            else log_info(logger_obligatorio_cpu, "## %s ## PID: %d - Ejecutando: %s - %s %s", identificador, pid_pc->pid, cmd[0], cmd[1], cmd[2]);
             if(instr_code != EXIT) pid_pc->pc++;
             enviarPaqueteKernel(fd_conexion_server_dispatch, SYSCALL, cmdLine);
             ciclo = 0;
@@ -219,8 +219,6 @@ void ejecutar_operacion_write_read(char* direccion_logica, char* datos, char* ta
     char* desplazamiento_char = string_itoa(desplazamiento);
     string_append(&direccion_logica_char, desplazamiento_char);
     free(desplazamiento_char);
-
-    printf("%s\n", direccion_logica_char);
 
     char* marco_str = string_new();
 
@@ -447,7 +445,6 @@ static int find_victim_clock_m() {
 void flush_cache_a_memoria() {
     if(!cache_habilitada) return;
     
-    log_info(logger_cpu, "Haciendo flush de la caché a memoria...");
     for(int i = 0; i < entradas_cache; i++) {
         if(cache_memoria[i].pagina != -1) { // Si la entrada está en uso
             escribir_pagina_sucia_a_memoria(i);
@@ -475,7 +472,7 @@ void limpiar_cache_por_desalojo() {
     }
     puntero_clock = 0;
     cache_entradas_ocupadas = 0;
-    log_info(logger_cpu, "Caché limpiada por desalojo de proceso.");
+    
 }
 
 /*SENDS*/
@@ -775,6 +772,7 @@ void* recibirPaqueteMemoria(int unSocket)
         valores = malloc(nextInstruction_length);
         memcpy(nextInstruction, streamAux, nextInstruction_length);
         nextInstruction[nextInstruction_length] = '\0';
+
         valores = nextInstruction;
         break;
     case R_MEM:
@@ -811,7 +809,6 @@ void* recibirPaqueteMemoria(int unSocket)
     free(valoresSerializados->buffer->stream);
     free(valoresSerializados->buffer);
     free(valoresSerializados);
-
     return valores;
 }
 
@@ -890,6 +887,7 @@ instruction_code getInstructionCode(char* instr)
     else if (strcmp(instr, "DUMP_MEMORY") == 0) return DUMP_MEMORY;
     else if (strcmp(instr, "IO") == 0) return IO;
     else if (strcmp(instr, "EXIT") == 0) return EXIT;
+    else if (strcmp(instr, "EXIT\0") == 0) return EXIT;
     return -1;  // Caso por defecto para una instrucción no válida
 }
 
