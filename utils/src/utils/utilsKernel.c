@@ -725,11 +725,12 @@ void* planificador_mediano_plazo(void* arg) {
                 pthread_mutex_unlock(&mutex_cola_blocked);
                 pthread_mutex_lock(&mutex_cola_suspended_blocked);
                 mover_proceso(NULL, cola_suspended_blocked, p, SUSPENDED_BLOCKED);
-                suspender_proceso_en_memoria(p->pid);
                 pthread_mutex_unlock(&mutex_cola_suspended_blocked);
+                suspender_proceso_en_memoria(p->pid);
                 log_info(logger_kernel, "## (%d) Suspendido por bloqueo prolongado", p->pid);
                 pthread_mutex_lock(&mutex_cola_blocked);
                 i--;
+                usleep(100); // 100ms delay para evitar race conditions con memoria
             }
         }
         pthread_mutex_unlock(&mutex_cola_blocked);
@@ -788,6 +789,7 @@ void* planificador_mediano_plazo(void* arg) {
     }
     return NULL;
 }
+
 
 // HANDLERS DE SERVICIOS (DISPATCH, INTERRUPT, IO)
 
