@@ -730,7 +730,7 @@ void* planificador_mediano_plazo(void* arg) {
                 log_info(logger_kernel, "## (%d) Suspendido por bloqueo prolongado", p->pid);
                 pthread_mutex_lock(&mutex_cola_blocked);
                 i--;
-                usleep(100); // 100ms delay para evitar race conditions con memoria
+                //usleep(100); // 100ms delay para evitar race conditions con memoria
             }
         }
         pthread_mutex_unlock(&mutex_cola_blocked);
