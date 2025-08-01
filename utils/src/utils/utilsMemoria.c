@@ -487,14 +487,6 @@ void eliminar_tabla_paginas(int pid) {
 
     // Liberar la tabla de páginas recursivamente
     liberar_tabla_nivel(proceso);
-
-    // Metricas
-    pthread_mutex_lock(&metricas_mtx);
-    char* clave = string_itoa(pid);
-    t_metricas_proceso* m = dictionary_get(metricas_por_pid, clave);
-    m->accesos_tablas_paginas++;
-    free(clave);
-    pthread_mutex_unlock(&metricas_mtx);
 }
 
 // Asignar marcos a las paginas finales del proceso y ademas asocia en el diccionario marcos_por_pid
@@ -615,6 +607,7 @@ void suspender_proceso(int pid, t_nivel_tabla *tabla) {
 
                 bool exito = guardar_pagina_en_swap(pid, pagina->numero_pagina, direccion);
 
+
                 if (exito) {
                     int marco_liberado = pagina->marco;
 
@@ -635,6 +628,16 @@ void suspender_proceso(int pid, t_nivel_tabla *tabla) {
                             }
                         }
                     }
+
+                    // Metricas
+                    pthread_mutex_lock(&metricas_mtx);
+                    t_metricas_proceso* metricas = dictionary_get(metricas_por_pid, pid_str);
+                    if (metricas) {
+                    metricas->bajadas_a_swap++;
+                    metricas->accesos_tablas_paginas++;
+                    metricas->lecturas_memoria++;}
+                    pthread_mutex_unlock(&metricas_mtx);    
+
                     pthread_mutex_unlock(&marcos_mtx);
                     free(pid_str);
             }
@@ -647,7 +650,6 @@ void suspender_proceso(int pid, t_nivel_tabla *tabla) {
         }
     }
 }
-
 
 
 
@@ -726,6 +728,18 @@ void reanudar_proceso(int pid, t_nivel_tabla *tabla) {
                 memcpy(memoria_principal + marco * config_data_memoria.TAM_PAGINA,
                        contenido, config_data_memoria.TAM_PAGINA);
                 free(contenido);
+
+                // Metricas
+                pthread_mutex_lock(&metricas_mtx);
+                char* pid_str = string_itoa(pid);
+                t_metricas_proceso* metricas = dictionary_get(metricas_por_pid, pid_str);
+                if (metricas) {
+                metricas->subidas_a_memoria++;
+                metricas->accesos_tablas_paginas++;
+                metricas->escrituras_memoria++;}
+
+                free(pid_str);
+                pthread_mutex_unlock(&metricas_mtx);
 
                 pagina->marco = marco;
                 pagina->usado = 1;
@@ -882,7 +896,6 @@ void recibir_lectura_memoria(int socket, t_paquete_CPU* paquete) {
     char* clave = string_itoa(pid);
     t_metricas_proceso* m = dictionary_get(metricas_por_pid, clave);
     m->lecturas_memoria++;
-    m->accesos_tablas_paginas++;
     free(clave);
     pthread_mutex_unlock(&metricas_mtx);
 
@@ -943,7 +956,6 @@ void recibir_escritura_memoria(int socket, t_paquete_CPU* paquete) {
     pthread_mutex_lock(&metricas_mtx);
     t_metricas_proceso* m = dictionary_get(metricas_por_pid, pid_str);
     m->escrituras_memoria++;
-    m->accesos_tablas_paginas++;
     pthread_mutex_unlock(&metricas_mtx);
 
     free(pid_str);
@@ -1011,7 +1023,6 @@ void recibir_pagina_completa(int socket, t_paquete_CPU* paquete) {
     char* clave = string_itoa(pid);
     t_metricas_proceso* m = dictionary_get(metricas_por_pid, clave);
     m->lecturas_memoria++;
-    m->accesos_tablas_paginas++;
     pthread_mutex_unlock(&metricas_mtx);
     free(clave);
 
@@ -1041,6 +1052,14 @@ t_entrada_pagina* buscar_entrada_pagina(int pid, char** tokens) {
             log_error(logger_memoria, "PID %d - Tabla hija nula en nivel %d", pid, i + 1);
             return NULL;
         }
+        
+        // Métricas
+        pthread_mutex_lock(&metricas_mtx);
+        char* clave = string_itoa(pid);
+        t_metricas_proceso* m = dictionary_get(metricas_por_pid, clave);
+        free(clave);
+        m->accesos_tablas_paginas++;
+        pthread_mutex_unlock(&metricas_mtx);
 
         retardo(config_data_memoria.RETARDO_MEMORIA);
     }
@@ -1077,9 +1096,7 @@ void recibir_marco(int socket, t_paquete_CPU* paquete) {
     memcpy(direccion_logica, paquete->buffer->stream + desplazamiento, str_len);
     direccion_logica[str_len] = '\0';
 
- 
     char** tokens = string_split(direccion_logica, "/");
-
 
     int cant_tokens = 0;
     while (tokens[cant_tokens]) cant_tokens++;
@@ -1113,19 +1130,10 @@ void recibir_marco(int socket, t_paquete_CPU* paquete) {
     }
 
     log_info(logger_memoria, "## MARCO - PID: %d - Marco: %d", pid, marco);
-
-    // Métricas
-    pthread_mutex_lock(&metricas_mtx);
-    char* clave = string_itoa(pid);
-    t_metricas_proceso* m = dictionary_get(metricas_por_pid, clave);
-    m->accesos_tablas_paginas++;
-    pthread_mutex_unlock(&metricas_mtx);
-
  
     char* marco_str = string_itoa(marco);
     enviar_paquete_instruccion(socket, marco_str, MARCO, logger_memoria, 0);
 
-    free(clave);
     free(marco_str);
     free(direccion_logica);
     string_iterate_lines(tokens, (void (*)(char*)) free);
@@ -1184,7 +1192,6 @@ void recibir_actualizar_memoria(int socket, t_paquete_CPU* paquete) {
     pthread_mutex_lock(&metricas_mtx);
     char* clave = string_itoa(pid);
     t_metricas_proceso* m = dictionary_get(metricas_por_pid, clave);
-    m->accesos_tablas_paginas++;
     m->escrituras_memoria++;
     free(clave);
     pthread_mutex_unlock(&metricas_mtx);
@@ -1206,16 +1213,6 @@ void procesar_suspension_proceso(t_paquete_kernel* paquete, int cliente_kernel) 
     
     
     suspender_proceso(pid, tabla_raiz); 
-
-    // Metricas
-    pthread_mutex_lock(&metricas_mtx);
-    t_metricas_proceso* metricas = dictionary_get(metricas_por_pid, pid_str);
-    if (metricas) {
-        metricas->bajadas_a_swap++;
-        metricas->accesos_tablas_paginas++;
-        metricas->lecturas_memoria++;
-    }
-    pthread_mutex_unlock(&metricas_mtx);
 
     free(pid_str);
     int respuesta = 1;
@@ -1243,16 +1240,6 @@ void procesar_desuspension_proceso(t_paquete_kernel* paquete, int cliente_kernel
     reanudar_proceso(pid, tabla_raiz); 
     pthread_mutex_unlock(&suspencion_mtx);
 
-    // Metricas
-    pthread_mutex_lock(&metricas_mtx);
-    t_metricas_proceso* metricas = dictionary_get(metricas_por_pid, pid_str);
-    if (metricas) {
-        metricas->subidas_a_memoria++;
-        metricas->accesos_tablas_paginas++;
-        metricas->escrituras_memoria++;
-    }
-    pthread_mutex_unlock(&metricas_mtx);
-
     free(pid_str);
 
     int respuesta = 1;
@@ -1275,15 +1262,6 @@ void dump_memoria(t_paquete_kernel* paquete, int cliente_kernel) {
 
     dump_proceso(pid);
     pthread_mutex_unlock(&tabla_mxt);
-
-    // Metricas
-    pthread_mutex_lock(&metricas_mtx);
-    char* pid_str = string_itoa(pid);
-    t_metricas_proceso* metricas = dictionary_get(metricas_por_pid, pid_str);
-        metricas->accesos_tablas_paginas++;
-        metricas->lecturas_memoria++;
-    free(pid_str);
-    pthread_mutex_unlock(&metricas_mtx);
 
     int respuesta = 1;
     send(cliente_kernel, &respuesta, sizeof(int), 0);
@@ -1369,7 +1347,7 @@ void finalizar_swap() {
     free(swap);
 }
 
-static void escribir_paginas_dump(t_nivel_tabla* nivel, FILE* dump, int* paginas_escritas_en_memoria, int* total_paginas) {
+void escribir_paginas_dump(t_nivel_tabla* nivel, FILE* dump, int* paginas_escritas_en_memoria, int* total_paginas, int pid) {
     if (nivel->es_hoja) {
         for (int i = 0; i < list_size(nivel->contenido.entradas_pagina); i++) {
             t_entrada_pagina* entrada = list_get(nivel->contenido.entradas_pagina, i);
@@ -1379,6 +1357,16 @@ static void escribir_paginas_dump(t_nivel_tabla* nivel, FILE* dump, int* paginas
                 void* direccion = memoria_principal + entrada->marco * config_data_memoria.TAM_PAGINA;
                 fwrite(direccion, 1, config_data_memoria.TAM_PAGINA, dump);
                 (*paginas_escritas_en_memoria)++;
+
+                // Metricas
+                pthread_mutex_lock(&metricas_mtx);
+                char* pid_str = string_itoa(pid);
+                t_metricas_proceso* metricas = dictionary_get(metricas_por_pid, pid_str);
+                metricas->accesos_tablas_paginas++;
+                metricas->lecturas_memoria++;
+                free(pid_str);
+                pthread_mutex_unlock(&metricas_mtx);
+
                 log_info(logger_memoria, "##Dump: página %d escrita desde marco %d", entrada->numero_pagina, entrada->marco);
             } else {
                 char* vacio = calloc(1, config_data_memoria.TAM_PAGINA);
@@ -1389,7 +1377,7 @@ static void escribir_paginas_dump(t_nivel_tabla* nivel, FILE* dump, int* paginas
         }
     } else {
         for (int i = 0; i < list_size(nivel->contenido.tablas_hijas); i++) {
-            escribir_paginas_dump(list_get(nivel->contenido.tablas_hijas, i), dump, paginas_escritas_en_memoria, total_paginas);
+            escribir_paginas_dump(list_get(nivel->contenido.tablas_hijas, i), dump, paginas_escritas_en_memoria, total_paginas, pid);
         }
     }
 }
@@ -1426,7 +1414,7 @@ void dump_proceso(int pid) {
     int total_paginas = 0;
 
 
-    escribir_paginas_dump(tabla, dump, &paginas_en_memoria, &total_paginas);
+    escribir_paginas_dump(tabla, dump, &paginas_en_memoria, &total_paginas, pid);
 
     fclose(dump);
 

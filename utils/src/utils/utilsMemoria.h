@@ -179,4 +179,5 @@ void asignar_marcos_a_tabla(t_nivel_tabla*, int, int*, int);
 int obtener_marco_por_pid(int);
 int obtener_marco_libre_global(void);
 void liberar_marcos_de_pid(int);
+void escribir_paginas_dump(t_nivel_tabla*, FILE*, int*, int*, int);
 #endif /* UTILSMEMORIA_H_ */
