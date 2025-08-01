@@ -14,7 +14,7 @@ void *gestionar_hilo_cpu(void *arg)
 {
     int cliente_CPU = *(int *)arg;
     enviarHandshake(2, 3, cliente_CPU);
-    log_info(logger_memoria, "Conectado CPU - FD: %d", cliente_CPU);
+    log_info(logger_memoria, "## CPU Conectado - FD del socket: %d", cliente_CPU);
     enviar_configuracion_a_cpu(cliente_CPU);
 
     while (1)
@@ -125,7 +125,6 @@ int main()
     log_info(logger_memoria, "Servidor de Memoria escuchando en puerto %d", config_data_memoria.PUERTO_ESCUCHA);
 
 
-
     while (1)
     {
         int cliente = esperar_cliente(servidor_memoria, logger_memoria);
@@ -140,11 +139,9 @@ int main()
             continue;
         }
 
-        log_info(logger_memoria, "Handshake recibido = %d", recibido);
 
         if (recibido == 1)
         { // Kernel
-            log_info(logger_memoria, "Enviando lo recibido: %d", recibido);
             int envidado = 3;
             send(cliente, &envidado, sizeof(int), 0);
 

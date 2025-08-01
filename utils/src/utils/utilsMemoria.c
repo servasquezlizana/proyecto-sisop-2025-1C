@@ -171,8 +171,6 @@ t_paquete_CPU* recibir_paquete_cpu(int cliente_CPU){
         return NULL;
     }
 
-    log_info(logger_memoria, "recibio COD OP: %d", paquete->codigo_operacion);
-
     if (recv(cliente_CPU, &(paquete->buffer->size), sizeof(int), MSG_WAITALL) <= 0) {
         log_warning(logger_memoria, "Error al recibir tamaño del buffer");
         free(paquete->buffer);
@@ -260,9 +258,6 @@ void enviar_configuracion_a_cpu(int cliente_CPU) {
     free(paquete->buffer);
     free(paquete);
     free(stream_a_enviar);
-
-    log_info(logger_memoria, "Configuración enviada a CPU: TAM_PAGINA=%d, ENTRADAS_POR_TABLA=%d, CANTIDAD_NIVELES=%d",
-             tam_pagina, entradas_por_tabla, cantidad_niveles);
 }
 
 //Se almacena el contnido del pseudocódigo indicado por Kernel en el diccionario para luego mandarselo a CPU
@@ -500,8 +495,6 @@ void eliminar_tabla_paginas(int pid) {
     m->accesos_tablas_paginas++;
     free(clave);
     pthread_mutex_unlock(&metricas_mtx);
-
-    log_info(logger_memoria, "Estructura de paginación liberada para el proceso PID %d", pid);
 }
 
 // Asignar marcos a las paginas finales del proceso y ademas asocia en el diccionario marcos_por_pid
@@ -558,7 +551,6 @@ void inicializar_metricas(int pid) {
 // Inicializa el proceso con todas las estrucuras necesarias:
 // - Tabla de páginas multinivel, marcos asignados, métricas
 void inicializar_proceso(int pid, int tamanio, int cliente) {
-    log_info(logger_memoria, "Inicializando proceso PID %d con tamaño %d bytes", pid, tamanio);
 
     disponibilidad_memoria(tamanio, pid, cliente);
 
@@ -768,7 +760,6 @@ void* cargar_pagina_desde_swap(int pid, int nro_pagina) {
             if (!contenido) { pthread_mutex_unlock(&swap->mutex); return NULL; }
 
             if (fseek(swap->archivo, (long)pag->frame_swap * (long)swap->tam_pagina, SEEK_SET) != 0) {
-                log_error(logger_memoria, "fseek fallo (pid %d, pag %d)", pid, nro_pagina);
                 free(contenido);
                 pthread_mutex_unlock(&swap->mutex);
                 return NULL;
@@ -777,7 +768,6 @@ void* cargar_pagina_desde_swap(int pid, int nro_pagina) {
             usleep((useconds_t)config_data_memoria.RETARDO_SWAP*1000); 
             size_t leidos = fread(contenido, swap->tam_pagina, 1, swap->archivo);
             if (leidos != 1) {
-                log_error(logger_memoria, "fread incompleto (pid %d, pag %d)", pid, nro_pagina);
                 free(contenido);
                 pthread_mutex_unlock(&swap->mutex);
                 return NULL;
@@ -821,13 +811,11 @@ void finalizar_proceso(int pid) {
     liberar_paginas_swap(pid);
 
     if (instrucciones) list_destroy_and_destroy_elements(instrucciones, free);
-    log_info(logger_memoria, "PID %d finalizado y memoria liberada", pid);
 }
 
 void procesar_finalizacion_proceso(t_paquete_kernel* paquete, int cliente) {
     int pid;
     memcpy(&pid, paquete->buffer->stream, sizeof(int));
-    log_info(logger_memoria, "Solicitud de finalización de PID %d", pid);
 
     finalizar_proceso(pid);
     
@@ -1065,7 +1053,7 @@ t_entrada_pagina* buscar_entrada_pagina(int pid, char** tokens) {
         return NULL;
     }
 
-    log_info(logger_memoria, "PID %d - Índice de página: %d", pid, entrada_idx);
+    log_info(logger_memoria, "##PID %d - Entrada de página: %d", pid, entrada_idx);
     t_entrada_pagina* entrada = list_get(actual->contenido.entradas_pagina, entrada_idx);
     pthread_mutex_unlock(&tabla_mxt);
 
@@ -1209,7 +1197,6 @@ void procesar_suspension_proceso(t_paquete_kernel* paquete, int cliente_kernel) 
     pthread_mutex_lock(&suspencion_mtx);
     int pid;
     memcpy(&pid, paquete->buffer->stream, sizeof(int));
-    log_info(logger_memoria, "Solicitud de suspensión de PID %d", pid);
 
     char *pid_str = string_itoa(pid);
 
@@ -1247,11 +1234,6 @@ void procesar_desuspension_proceso(t_paquete_kernel* paquete, int cliente_kernel
     memcpy(&tamanio, paquete->buffer->stream + desplazamiento, sizeof(int));
     desplazamiento += sizeof(int);
 
-        
-
-    log_info(logger_memoria, "Solicitud de des-suspensión de PID %d", pid);
-
-    
     char *pid_str = string_itoa(pid);
     pthread_mutex_lock(&tabla_mxt);
     t_nivel_tabla *tabla_raiz = dictionary_get(tablas_por_proceso, pid_str);
@@ -1332,7 +1314,7 @@ void recibir_pagina(int socket, t_paquete_CPU* paquete) {
 
     contenido[config_data_memoria.TAM_PAGINA] = '\0'; // por seguridad si es string
 
-    log_info(logger_memoria, "PID %d - Marco %d - Página leída: %s", pid, marco, contenido);
+    log_info(logger_memoria, "##PID %d - Marco %d - Página leída: %s", pid, marco, contenido);
 
     enviar_paquete_instruccion(socket, contenido, PAGINA, logger_memoria, config_data_memoria.RETARDO_MEMORIA);
 
@@ -1366,6 +1348,8 @@ void finalizar_memoria() {
     pthread_mutex_destroy(&marcos_mtx);
     pthread_mutex_destroy(&suspencion_mtx);
 
+    log_info(logger_memoria, "Fin de memoria");
+
     log_destroy(logger_memoria);
 }
 
@@ -1395,7 +1379,7 @@ static void escribir_paginas_dump(t_nivel_tabla* nivel, FILE* dump, int* paginas
                 void* direccion = memoria_principal + entrada->marco * config_data_memoria.TAM_PAGINA;
                 fwrite(direccion, 1, config_data_memoria.TAM_PAGINA, dump);
                 (*paginas_escritas_en_memoria)++;
-                log_info(logger_memoria, "Dump: página %d escrita desde marco %d", entrada->numero_pagina, entrada->marco);
+                log_info(logger_memoria, "##Dump: página %d escrita desde marco %d", entrada->numero_pagina, entrada->marco);
             } else {
                 char* vacio = calloc(1, config_data_memoria.TAM_PAGINA);
                 fwrite(vacio, 1, config_data_memoria.TAM_PAGINA, dump);
@@ -1436,7 +1420,7 @@ void dump_proceso(int pid) {
         return;
     }
 
-    log_info(logger_memoria, "Iniciando dump de memoria para PID %d en %s", pid, path);
+    log_info(logger_memoria, "##PID: %d - Memory dump solicitado", pid);
 
     int paginas_en_memoria = 0;
     int total_paginas = 0;
@@ -1446,7 +1430,7 @@ void dump_proceso(int pid) {
 
     fclose(dump);
 
-    log_info(logger_memoria, "Dump finalizado para PID %d. Total de páginas: %d",
+    log_info(logger_memoria, "##PID %d Memory Dump finalizado. Total de páginas: %d",
              pid, total_paginas);
 }
 
