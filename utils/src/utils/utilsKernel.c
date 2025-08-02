@@ -1162,7 +1162,6 @@ void* atender_interrupt(void* ptr_socket) {
             pthread_mutex_lock(&mutex_lista_cpus);
             list_add(sockets_interrupt_pendientes, pendiente);
             pthread_mutex_unlock(&mutex_lista_cpus);
-            log_warning(logger_kernel, "No se pudo asociar socket INTERRUPT %d a ninguna CPU con id_cpu=%d (guardado para asociación diferida)", socket_interrupt, id_cpu);
         }
 
         free(buffer);
