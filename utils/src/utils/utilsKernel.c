@@ -307,11 +307,9 @@ void enviar_a_cpu(pcb* proceso) {
     // Buscar una CPU libre con distribución round-robin
     pthread_mutex_lock(&mutex_lista_cpus);
     
-    // Debug: mostrar estado de todas las CPUs
-    log_info(logger_kernel, "[DEBUG] Buscando CPU libre para PID=%d. Total CPUs: %d", proceso->pid, list_size(lista_cpus));
+    
     for (int i = 0; i < list_size(lista_cpus); i++) {
-        cpu_conexion* cpu_debug = list_get(lista_cpus, i);
-        log_info(logger_kernel, "[DEBUG] CPU %d: ocupada=%s", cpu_debug->id_cpu, cpu_debug->ocupada ? "SI" : "NO");
+        cpu_conexion* cpu = list_get(lista_cpus, i);
     }
     
     int total_cpus = list_size(lista_cpus);
@@ -326,7 +324,6 @@ void enviar_a_cpu(pcb* proceso) {
             cpu->ocupada = true;
             socket_destino = cpu->socket_dispatch;
             id_cpu = cpu->id_cpu;
-            log_info(logger_kernel, "[DEBUG] CPU %d seleccionada para PID=%d (round-robin)", id_cpu, proceso->pid);
             break;
         }
         intentos++;
@@ -334,8 +331,6 @@ void enviar_a_cpu(pcb* proceso) {
     pthread_mutex_unlock(&mutex_lista_cpus);
 
     if (socket_destino == -1) {
-        log_error(logger_kernel, "[DISPATCH] No hay CPU libre para enviar el proceso PID=%d", proceso->pid);
-        
         // CRÍTICO: Si no hay CPU disponible, volver el proceso a READY
         pthread_mutex_lock(&mutex_cola_exec);
         pcb* proceso_exec = buscar_y_remover_de_exec(proceso->pid);
@@ -345,7 +340,6 @@ void enviar_a_cpu(pcb* proceso) {
             pthread_mutex_lock(&mutex_cola_ready);
             list_add_in_index(cola_ready, 0, proceso_exec); // Agregar al frente para que tenga prioridad
             cambiar_estado(proceso_exec, READY);
-            log_info(logger_kernel, "[DEBUG] PID=%d devuelto a READY por falta de CPU - esperando CPU disponible", proceso->pid);
             pthread_mutex_unlock(&mutex_cola_ready);
         }
         
@@ -365,7 +359,6 @@ void enviar_a_cpu(pcb* proceso) {
             if (asignacion_anterior->pid == proceso->pid) {
                 list_remove(asignaciones_cpu, i);
                 free(asignacion_anterior);
-                log_info(logger_kernel, "[DEBUG] Asignación anterior de PID=%d eliminada", proceso->pid);
             }
         }
         
@@ -378,14 +371,13 @@ void enviar_a_cpu(pcb* proceso) {
         pthread_mutex_unlock(&mutex_asignaciones);
 
         enviar_paquete(paquete, socket_destino, logger_kernel);
-        log_info(logger_kernel, "[DISPATCH] Enviado PCB PID=%d a CPU %d (socket %d)", proceso->pid, id_cpu, socket_destino);
     }
 
     eliminar_paquete(paquete);
     free(buffer);
 }
 
-// Inspecciona el contenido serializado de un PCB (debug)
+// Inspecciona el contenido serializado de un PCB
 void inspeccionar_pcb_serializado(void* buffer, int size) {
     int offset = 0;
 
@@ -442,11 +434,7 @@ void liberar_cpu_de_proceso(int pid) {
     // SOLO si hay procesos esperando en READY  
     pthread_mutex_lock(&mutex_cola_ready);
     if (!list_is_empty(cola_ready)) {
-        log_info(logger_kernel, "[DEBUG] CPU liberada por BLOCKED/YIELD PID=%d. Notificando planificador (hay %d procesos en READY)", 
-                 pid, list_size(cola_ready));
         sem_post(&sem_procesos_en_ready);
-    } else {
-        log_info(logger_kernel, "[DEBUG] CPU liberada por BLOCKED/YIELD PID=%d pero no hay procesos en READY", pid);
     }
     pthread_mutex_unlock(&mutex_cola_ready);
 }
@@ -480,11 +468,7 @@ void liberar_cpu_y_asignacion_de_proceso(int pid) {
     // SOLO si hay procesos esperando en READY
     pthread_mutex_lock(&mutex_cola_ready);
     if (!list_is_empty(cola_ready)) {
-        log_info(logger_kernel, "[DEBUG] CPU liberada por EXIT PID=%d. Notificando planificador (hay %d procesos en READY)", 
-                 pid, list_size(cola_ready));
         sem_post(&sem_procesos_en_ready);
-    } else {
-        log_info(logger_kernel, "[DEBUG] CPU liberada por EXIT PID=%d pero no hay procesos en READY", pid);
     }
     pthread_mutex_unlock(&mutex_cola_ready);
 }
@@ -493,7 +477,6 @@ void liberar_cpu_y_asignacion_de_proceso(int pid) {
 
 // Planificador de largo plazo: mueve procesos de NEW/SUSPENDED_READY a READY según el algoritmo configurado
 void* planificador_largo_plazo(void* arg) {
-    log_info(logger_kernel, "[LARGO PLAZO] Iniciando planificación...");
 
     while (1) {
         // Esperar que haya procesos en NEW
@@ -508,9 +491,6 @@ void* planificador_largo_plazo(void* arg) {
             continue;
         }
 
-        log_info(logger_kernel, "[LARGO PLAZO] Procesando %d procesos de NEW (%s)", 
-                 cantidad_new, config_kernel_global.ALGORITMO_INGRESO_A_READY);
-
         if (strcmp(config_kernel_global.ALGORITMO_INGRESO_A_READY, "FIFO") == 0) {
             // FIFO: procesar en orden de llegada (todos los que tengan memoria)
             while (!list_is_empty(cola_new)) {
@@ -519,9 +499,6 @@ void* planificador_largo_plazo(void* arg) {
                 if (enviar_proceso_a_memoria(proceso->pid, proceso->memoria_requerida, proceso->path_archivo)) {
                     list_remove(cola_new, 0);
                     pthread_mutex_unlock(&mutex_cola_new);
-                    
-                    log_info(logger_kernel, "[LARGO PLAZO] → PID=%d (Memoria=%d) movido a READY", 
-                             proceso->pid, proceso->memoria_requerida);
                     
                     pthread_mutex_lock(&mutex_cola_ready);
                     list_add(cola_ready, proceso);
@@ -533,7 +510,6 @@ void* planificador_largo_plazo(void* arg) {
                         verificar_desalojo_srt(proceso);
                     }
                     
-                    log_info(logger_kernel, "[DEBUG] Señalizando semáforo de procesos en ready");
                     sem_post(&sem_procesos_en_ready);
                     
                     pthread_mutex_lock(&mutex_cola_new);
@@ -561,9 +537,6 @@ void* planificador_largo_plazo(void* arg) {
                     list_remove(cola_new, index_min);
                     pthread_mutex_unlock(&mutex_cola_new);
                     
-                    log_info(logger_kernel, "[LARGO PLAZO] → PID=%d (Memoria=%d) movido a READY", 
-                             proceso_min->pid, proceso_min->memoria_requerida);
-                    
                     pthread_mutex_lock(&mutex_cola_ready);
                     list_add(cola_ready, proceso_min);
                     cambiar_estado(proceso_min, READY);
@@ -574,7 +547,6 @@ void* planificador_largo_plazo(void* arg) {
                         verificar_desalojo_srt(proceso_min);
                     }
                     
-                    log_info(logger_kernel, "[DEBUG] Señalizando semáforo de procesos en ready");
                     sem_post(&sem_procesos_en_ready);
                     
                     pthread_mutex_lock(&mutex_cola_new);
@@ -585,18 +557,6 @@ void* planificador_largo_plazo(void* arg) {
         }
         
         pthread_mutex_unlock(&mutex_cola_new);
-        
-        // Mostrar estado final de READY
-        pthread_mutex_lock(&mutex_cola_ready);
-        int ready_size = list_size(cola_ready);
-        if (ready_size > 0) {
-            log_info(logger_kernel, "[LARGO PLAZO] Cola READY final: %d procesos", ready_size);
-            for (int i = 0; i < ready_size; i++) {
-                pcb* p = list_get(cola_ready, i);
-                log_info(logger_kernel, "  READY[%d]: PID=%d (Memoria=%d)", i, p->pid, p->memoria_requerida);
-            }
-        }
-        pthread_mutex_unlock(&mutex_cola_ready);
     }
 }
 
@@ -647,12 +607,9 @@ double calcular_tiempo_restante(pcb* proceso) {
 
 // Planificador de corto plazo: selecciona el próximo proceso a ejecutar según el algoritmo configurado
 void* planificador_corto_plazo(void* arg) {
-    log_info(logger_kernel, "[DEBUG] Planificador de corto plazo iniciado");
     while (1) {
-        log_info(logger_kernel, "[DEBUG] Planificador esperando semáforo...");
         // Esperar a que haya procesos en READY
         sem_wait(&sem_procesos_en_ready);
-        log_info(logger_kernel, "[DEBUG] Planificador despertó por semáforo");
 
         // Intentar despachar tantos procesos como CPUs libres tengamos
         while (1) {
@@ -677,8 +634,6 @@ void* planificador_corto_plazo(void* arg) {
                     }
                 }
             }
-            log_info(logger_kernel, "[DEBUG] CPUs libres: %d/%d, usando CPU %d", 
-                     cpus_libres, list_size(lista_cpus), cpu_libre);
             pthread_mutex_unlock(&mutex_lista_cpus);
             
             if (cpu_libre == -1) {
@@ -689,16 +644,8 @@ void* planificador_corto_plazo(void* arg) {
             
             pcb* p = NULL;
 
-            // Debug: mostrar cola READY antes de tomar proceso
-            log_info(logger_kernel, "[DEBUG] Planificador despertó. Cola READY:");
-            for (int i = 0; i < list_size(cola_ready); i++) {
-                pcb* proceso_debug = list_get(cola_ready, i);
-                log_info(logger_kernel, "[DEBUG] - Posición %d: PID=%d", i, proceso_debug->pid);
-            }
-
             if (strcmp(config_kernel_global.ALGORITMO_CORTO_PLAZO, "FIFO") == 0) {
                 p = list_remove(cola_ready, 0);
-                if (p) log_info(logger_kernel, "[DEBUG] Planificador FIFO tomó PID=%d", p->pid);
 
             } else if (strcmp(config_kernel_global.ALGORITMO_CORTO_PLAZO, "SJF") == 0 ||
                         strcmp(config_kernel_global.ALGORITMO_CORTO_PLAZO, "SRT") == 0) {
@@ -913,9 +860,8 @@ void* manejar_cpu_dispatch(void* ptr_socket) {
 
                     p->pc = pc;
 
-                    log_info(logger_kernel, "## (%d) - Solicitó syscall", pid);
-
                     char** partes = string_split(linea, " ");
+                    log_info(logger_kernel, "## (%d) - Solicitó syscall: %s", pid, partes[0]);
 
                     if (strcmp(partes[0], "IO") == 0) {
                         char* dispositivo = partes[1];
@@ -924,7 +870,7 @@ void* manejar_cpu_dispatch(void* ptr_socket) {
                         t_dispositivo_io* dispositivo_io = buscar_mejor_dispositivo_io(dispositivo);
 
                         if (!dispositivo_io) {
-                            log_warning(logger_kernel, "## (%d) - Dispositivo IO '%s' no existe. Proceso finalizado.", pid, dispositivo);
+                            log_info(logger_kernel, "## (%d) - Finaliza el proceso", pid);
 
                             pthread_mutex_lock(&mutex_cola_exit);
                             list_add(cola_exit, p);
@@ -940,7 +886,7 @@ void* manejar_cpu_dispatch(void* ptr_socket) {
 
                     } else if (strcmp(partes[0], "DUMP_MEMORY") == 0) {
                         if (!solicitar_memory_dump(p->pid, p->memoria_requerida)) {
-                            log_error(logger_kernel, "## (%d) - Dump falló. Proceso finalizado.", pid);
+                            log_info(logger_kernel, "## (%d) - Finaliza el proceso", pid);
                             pthread_mutex_lock(&mutex_cola_exit);
                             list_add(cola_exit, p);
                             cambiar_estado(p, EXIT);
@@ -961,6 +907,7 @@ void* manejar_cpu_dispatch(void* ptr_socket) {
                         }
 
                     } else if (strcmp(partes[0], "EXIT") == 0) {
+                        log_info(logger_kernel, "## (%d) - Finaliza el proceso", pid);
                         pthread_mutex_lock(&mutex_cola_exit);
                         cambiar_estado(p, EXIT);
                         list_add(cola_exit, p);
@@ -969,9 +916,6 @@ void* manejar_cpu_dispatch(void* ptr_socket) {
                         imprimir_metricas(p);
                         liberar_cpu_y_asignacion_de_proceso(p->pid);
                         notificar_finalizacion_a_memoria(p->pid);
-                        
-                        // Debug: mostrar estado después de terminar proceso
-                        debug_mostrar_estado_colas();
                     } else if (strcmp(partes[0], "INIT_PROC") == 0) {
                         char* archivo = partes[1];
                         int tamanio = atoi(partes[2]);
@@ -980,7 +924,6 @@ void* manejar_cpu_dispatch(void* ptr_socket) {
                         crear_nuevo_proceso(archivo, tamanio);
                         
                         // El proceso padre debe volver a READY para permitir que otros procesos usen la CPU
-                        log_info(logger_kernel, "[DEBUG] INIT_PROC: PID=%d creó proceso hijo y vuelve a READY", p->pid);
                         
                         // Liberar la CPU primero
                         liberar_cpu_de_proceso(p->pid);
@@ -1253,7 +1196,6 @@ void bloquear_por_io(pcb* p, t_dispositivo_io* disp, int tiempo) {
     pthread_mutex_lock(&mutex_cola_ready);
     if (!list_is_empty(cola_ready)) {
         sem_post(&sem_procesos_en_ready);
-        log_info(logger_kernel, "[DEBUG] CPU liberada por IO - notificando planificador");
     }
     pthread_mutex_unlock(&mutex_cola_ready);
 
@@ -1264,7 +1206,7 @@ void bloquear_por_io(pcb* p, t_dispositivo_io* disp, int tiempo) {
     pthread_mutex_unlock(&mutex_cola_blocked);
     sem_post(&sem_procesos_en_blocked);
     sem_post(&sem_procesos_en_ready); //habia q avisar al plani de cortoo
-    log_info(logger_kernel, "## (%d) - Solicitando usar IO %s por %dms", p->pid, disp->nombre, tiempo);
+    log_info(logger_kernel, "## (%d) - Bloqueado por IO: %s", p->pid, disp->nombre);
 
     if (!disp->ocupado) {
         pthread_mutex_lock(&mutex_lista_dispositivos_io);
@@ -1282,20 +1224,15 @@ void bloquear_por_io(pcb* p, t_dispositivo_io* disp, int tiempo) {
             return;
         }
         
-        log_info(logger_kernel, "[DEBUG IO] Enviando solicitud a dispositivo %s: PID=%d, tiempo=%dms", disp->nombre, p->pid, tiempo);
         send(socket_io, &cod_op, sizeof(int), 0);
         send(socket_io, &p->pid, sizeof(int), 0);
         send(socket_io, &p->tiempo_io, sizeof(int), 0);
-        log_info(logger_kernel, "[DEBUG IO] Solicitud enviada correctamente");
 
         //creo hilo detach que espere la respuesta de fin de io (pid) o desconexion y ademas replanifique
         t_args_io* args_hilo = malloc(sizeof(t_args_io));
         args_hilo->socket_io = socket_io;
         args_hilo->pid = p->pid;
         args_hilo->dispositivo = disp;
-
-        log_info(logger_kernel, "[DEBUG IO] Creando hilo para esperar respuesta de %s para PID=%d (socket=%d)", 
-                 disp->nombre, p->pid, socket_io);
 
         pthread_t hilo_respuesta;
         int err = pthread_create(&hilo_respuesta, NULL, hilo_esperar_respuesta_io, args_hilo);
@@ -1305,7 +1242,6 @@ void bloquear_por_io(pcb* p, t_dispositivo_io* disp, int tiempo) {
             return;
         }
         
-        log_info(logger_kernel, "[DEBUG IO] Hilo creado exitosamente para PID=%d", p->pid);
         pthread_detach(hilo_respuesta);
         
     } else {
@@ -1325,20 +1261,14 @@ void* hilo_esperar_respuesta_io(void* args) {
     t_dispositivo_io* disp = datos->dispositivo;
     free(datos);
 
-    log_info(logger_kernel, "[DEBUG IO] Hilo creado para esperar respuesta de dispositivo %s para PID %d", disp->nombre, pid_esperado);
-    
     // Configurar timeout de 30 segundos para evitar bloqueos indefinidos
     struct timeval timeout;
     timeout.tv_sec = 30;
     timeout.tv_usec = 0;
     setsockopt(socket_io, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
     
-    log_info(logger_kernel, "[DEBUG IO] Esperando recv() de %s para PID=%d...", disp->nombre, pid_esperado);
-    
     int pid_recibido;
     ssize_t res = recv(socket_io, &pid_recibido, sizeof(int), 0); //espera el pid del proceso que termino de hacer i/o
-    
-    log_info(logger_kernel, "[DEBUG IO] Respuesta recibida de dispositivo %s: PID=%d (esperado=%d), res=%zd", disp->nombre, pid_recibido, pid_esperado, res);
     
     if (res <= 0) {
         if (res == 0) {
@@ -1419,7 +1349,6 @@ void* hilo_esperar_respuesta_io(void* args) {
         }
 
     } else {
-        log_info(logger_kernel,"Hubo FIN de IO del PID %d", pid_recibido);
         replanificar_por_fin_de_io(pid_recibido);
 
         pthread_mutex_lock(&mutex_lista_dispositivos_io);
@@ -1566,24 +1495,19 @@ bool enviar_a_io(t_dispositivo_io* disp, pcb* proceso) {
 
 
 void replanificar_por_fin_de_io(int pid_recibido) {
-    log_info(logger_kernel, "[DEBUG IO] Procesando fin de IO para PID=%d", pid_recibido);
-    
     pcb* proceso = NULL; 
 
     // Intentar mover de BLOCKED a READY
     pthread_mutex_lock(&mutex_cola_blocked);
-    int blocked_count_antes = list_size(cola_blocked);
     proceso = buscar_y_remover_de_lista_por_pid(cola_blocked, pid_recibido);
-    int blocked_count_despues = list_size(cola_blocked);
     pthread_mutex_unlock(&mutex_cola_blocked);
 
     if (proceso != NULL) {
-        log_info(logger_kernel, "[DEBUG IO] PID=%d encontrado en BLOCKED, moviendo a READY", pid_recibido);
+        log_info(logger_kernel, "## (%d) finalizó IO y pasa a READY", pid_recibido);
         
         pthread_mutex_lock(&mutex_cola_ready);
         cambiar_estado(proceso, READY);
         list_add(cola_ready, proceso);
-        int ready_count = list_size(cola_ready);
         pthread_mutex_unlock(&mutex_cola_ready);
         
         // Para SRT, verificar si este proceso debe desalojar uno en ejecución
@@ -1592,37 +1516,25 @@ void replanificar_por_fin_de_io(int pid_recibido) {
         }
         
         sem_post(&sem_procesos_en_ready);
-        
-        log_info(logger_kernel, "## (%d) - Terminó operación de I/O - Pasa a READY. READY tiene %d procesos", pid_recibido, ready_count);
         return;
     } 
     
-    log_info(logger_kernel, "[DEBUG IO] PID=%d NO encontrado en BLOCKED (tenía %d procesos), buscando en SUSPENDED_BLOCKED", pid_recibido, blocked_count_antes);
-    
     // Intentar mover de SUSPENDED_BLOCKED a SUSPENDED_READY
     pthread_mutex_lock(&mutex_cola_suspended_blocked);
-    int suspended_blocked_count_antes = list_size(cola_suspended_blocked);
     proceso = buscar_y_remover_de_lista_por_pid(cola_suspended_blocked, pid_recibido);
     pthread_mutex_unlock(&mutex_cola_suspended_blocked);
 
     if (proceso != NULL) {
-        log_info(logger_kernel, "[DEBUG IO] PID=%d encontrado en SUSPENDED_BLOCKED, moviendo a SUSPENDED_READY", pid_recibido);
         
         pthread_mutex_lock(&mutex_cola_suspended_ready);
         cambiar_estado(proceso, SUSPENDED_READY);
         list_add(cola_suspended_ready, proceso);
         pthread_mutex_unlock(&mutex_cola_suspended_ready);
-        
-        log_info(logger_kernel, "## (%d) - Terminó operación de I/O - Pasa a SUSPENDED_READY", pid_recibido);
-    } else {
-        log_error(logger_kernel, "[DEBUG IO] PID=%d NO encontrado en ninguna cola de bloqueados (BLOCKED tenía %d, SUSPENDED_BLOCKED tenía %d)", 
-                 pid_recibido, blocked_count_antes, suspended_blocked_count_antes);
-        }
     }
+}
 
 
 void iniciar_planificacion_largo_plazo() {
-    log_info(logger_kernel, "[LARGO PLAZO] Iniciando planificación...");
     sem_post(&sem_procesos_en_new_o_suspended_ready);
 }
 
@@ -1643,14 +1555,9 @@ void crear_nuevo_proceso(char* archivo, int tamanio) {
 
     pthread_mutex_lock(&mutex_cola_new);
     list_add(cola_new, nuevo);
-    int tamanio_cola_new = list_size(cola_new);
     pthread_mutex_unlock(&mutex_cola_new);
 
-    log_info(logger_kernel, "## (%d) - INIT_PROC: Proceso agregado a NEW (tamaño=%d). NEW tiene %d procesos",
-             nuevo->pid, tamanio, tamanio_cola_new);
-
     // CRÍTICO: Señalizar al planificador de largo plazo que hay un nuevo proceso
-    log_info(logger_kernel, "[DEBUG] Señalizando planificador de largo plazo - nuevo proceso en NEW");
     sem_post(&sem_procesos_en_new_o_suspended_ready);
 }
 
@@ -1862,11 +1769,7 @@ void verificar_desalojo_srt(pcb* recien_llegado) {
     pthread_mutex_unlock(&mutex_cola_exec);
 
     if (proceso_a_desalojar) {
-        log_info(logger_kernel, "[SRT-Check] PID %d (est: %.2fms) vs PID %d (rest: %.2fms)",
-                 recien_llegado->pid, rafaga_nueva_estimada, proceso_a_desalojar->pid, mayor_tiempo_restante);
-
-        log_info(logger_kernel, "## (%d) Desalojará a PID=%d por menor tiempo restante (%.2f < %.2f)",
-                recien_llegado->pid, proceso_a_desalojar->pid, rafaga_nueva_estimada, mayor_tiempo_restante);
+        log_info(logger_kernel, "## (%d) - Desalojado por algoritmo SJF/SRT", proceso_a_desalojar->pid);
 
         // Enviar interrupción usando la función existente
         enviar_interrupcion_a_pid(proceso_a_desalojar->pid);
@@ -1887,10 +1790,7 @@ void registrar_cpu_dispatch(int socket_dispatch, int id_cpu) {
     
     // Mostrar estado de todas las CPUs
     for (int i = 0; i < list_size(lista_cpus); i++) {
-        cpu_conexion* cpu_debug = list_get(lista_cpus, i);
-        log_info(logger_kernel, "[DEBUG] CPU %d: ocupada=%s, dispatch=%d, interrupt=%d", 
-                 cpu_debug->id_cpu, cpu_debug->ocupada ? "SI" : "NO",
-                 cpu_debug->socket_dispatch, cpu_debug->socket_interrupt);
+        cpu_conexion* cpu = list_get(lista_cpus, i);
     }
 
     // Intentar asociar sockets INTERRUPT pendientes
@@ -2007,76 +1907,15 @@ void enviar_interrupcion_a_pid(int pid) {
     // Proteger el acceso a ocupada con mutex
     pthread_mutex_lock(&mutex_lista_cpus);
     cpu->ocupada = false;
-    log_info(logger_kernel, "[DEBUG] CPU %d liberada por interrupción (PID=%d)", id_cpu, pid);
     
     // Notificar al planificador que hay una CPU disponible
     pthread_mutex_lock(&mutex_cola_ready);
     if (!list_is_empty(cola_ready)) {
         sem_post(&sem_procesos_en_ready);
-        log_info(logger_kernel, "[DEBUG] CPU liberada por interrupción - notificando planificador");
     }
     pthread_mutex_unlock(&mutex_cola_ready);
     
     pthread_mutex_unlock(&mutex_lista_cpus);
-}
-
-// Función de debug para mostrar el estado de todas las colas
-void debug_mostrar_estado_colas() {
-    log_info(logger_kernel, "=== ESTADO DE COLAS ===");
-    
-    pthread_mutex_lock(&mutex_cola_new);
-    log_info(logger_kernel, "Cola NEW: %d procesos", list_size(cola_new));
-    pthread_mutex_unlock(&mutex_cola_new);
-    
-    pthread_mutex_lock(&mutex_cola_ready);
-    log_info(logger_kernel, "Cola READY: %d procesos", list_size(cola_ready));
-    for (int i = 0; i < list_size(cola_ready); i++) {
-        pcb* p = list_get(cola_ready, i);
-        log_info(logger_kernel, "  - PID %d", p->pid);
-    }
-    pthread_mutex_unlock(&mutex_cola_ready);
-    
-    pthread_mutex_lock(&mutex_cola_exec);
-    log_info(logger_kernel, "Cola EXEC: %d procesos", list_size(cola_exec));
-    for (int i = 0; i < list_size(cola_exec); i++) {
-        pcb* p = list_get(cola_exec, i);
-        log_info(logger_kernel, "  - PID %d", p->pid);
-    }
-    pthread_mutex_unlock(&mutex_cola_exec);
-    
-    pthread_mutex_lock(&mutex_cola_blocked);
-    log_info(logger_kernel, "Cola BLOCKED: %d procesos", list_size(cola_blocked));
-    for (int i = 0; i < list_size(cola_blocked); i++) {
-        pcb* p = list_get(cola_blocked, i);
-        log_info(logger_kernel, "  - PID %d (esperando IO)", p->pid);
-    }
-    pthread_mutex_unlock(&mutex_cola_blocked);
-    
-    pthread_mutex_lock(&mutex_cola_suspended_ready);
-    log_info(logger_kernel, "Cola SUSPENDED_READY: %d procesos", list_size(cola_suspended_ready));
-    for (int i = 0; i < list_size(cola_suspended_ready); i++) {
-        pcb* p = list_get(cola_suspended_ready, i);
-        log_info(logger_kernel, "  - PID %d", p->pid);
-    }
-    pthread_mutex_unlock(&mutex_cola_suspended_ready);
-    
-    pthread_mutex_lock(&mutex_cola_suspended_blocked);
-    log_info(logger_kernel, "Cola SUSPENDED_BLOCKED: %d procesos", list_size(cola_suspended_blocked));
-    for (int i = 0; i < list_size(cola_suspended_blocked); i++) {
-        pcb* p = list_get(cola_suspended_blocked, i);
-        log_info(logger_kernel, "  - PID %d (esperando IO)", p->pid);
-    }
-    pthread_mutex_unlock(&mutex_cola_suspended_blocked);
-    
-    pthread_mutex_lock(&mutex_cola_exit);
-    log_info(logger_kernel, "Cola EXIT: %d procesos", list_size(cola_exit));
-    for (int i = 0; i < list_size(cola_exit); i++) {
-        pcb* p = list_get(cola_exit, i);
-        log_info(logger_kernel, "  - PID %d", p->pid);
-    }
-    pthread_mutex_unlock(&mutex_cola_exit);
-    
-    log_info(logger_kernel, "=======================");
 }
 
 // FUNCIÓN DE LIMPIEZA GENERAL
