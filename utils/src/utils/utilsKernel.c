@@ -307,10 +307,11 @@ void enviar_a_cpu(pcb* proceso) {
     // Buscar una CPU libre con distribución round-robin
     pthread_mutex_lock(&mutex_lista_cpus);
     
-    
+    /*
     for (int i = 0; i < list_size(lista_cpus); i++) {
         cpu_conexion* cpu = list_get(lista_cpus, i);
     }
+    */
     
     int total_cpus = list_size(lista_cpus);
     int intentos = 0;
@@ -384,14 +385,14 @@ void inspeccionar_pcb_serializado(void* buffer, int size) {
     int pid;
     memcpy(&pid, buffer + offset, sizeof(int));
     offset += sizeof(int);
-    printf("PID: %d\n", pid);
+    //printf("PID: %d\n", pid);
 
     int pc;
     memcpy(&pc, buffer + offset, sizeof(int));
     offset += sizeof(int);
-    printf("Program Counter: %d\n", pc);
+    //printf("Program Counter: %d\n", pc);
 
-    printf("Tamaño total del buffer: %d, leído: %d\n", size, offset);
+    //printf("Tamaño total del buffer: %d, leído: %d\n", size, offset);
 }
 
 // Solamente busca un proceso por PID
@@ -481,6 +482,16 @@ void* planificador_largo_plazo(void* arg) {
     while (1) {
         // Esperar que haya procesos en NEW
         sem_wait(&sem_procesos_en_new_o_suspended_ready);
+
+        // CRÍTICO: Si hay procesos ejecutando, NO procesar NEW (para INIT_PROC)
+        pthread_mutex_lock(&mutex_cola_exec);
+        bool hay_procesos_ejecutando = !list_is_empty(cola_exec);
+        pthread_mutex_unlock(&mutex_cola_exec);
+        
+        if (hay_procesos_ejecutando) {
+            // Hay procesos padre ejecutando, los hijos deben esperar en NEW
+            continue;
+        }
 
         // Procesar solo procesos de NEW según el algoritmo
         pthread_mutex_lock(&mutex_cola_new);
@@ -831,12 +842,59 @@ void* manejar_cpu_dispatch(void* ptr_socket) {
                     memcpy(linea, streamAux, linea_length);
                     linea[linea_length] = '\0';
                     
+                    char** partes = string_split(linea, " ");
+                    log_info(logger_kernel, "## (%d) - Solicitó syscall: %s", pid, partes[0]);
+
+                    // Para INIT_PROC, el proceso padre NO debe salir de EXEC
+                    if (strcmp(partes[0], "INIT_PROC") == 0) {
+                        char* archivo = partes[1];
+                        int tamanio = atoi(partes[2]);
+                        
+                        // Solo crear el nuevo proceso hijo y agregarlo a NEW
+                        crear_nuevo_proceso(archivo, tamanio);
+                        
+                        // El proceso padre continúa ejecutando (NO cambia de estado)
+                        // Solo actualizar su PC sin removerlo de EXEC
+                        pthread_mutex_lock(&mutex_cola_exec);
+                        pcb* p = buscar_pcb_por_pid(cola_exec, pid);
+                        if (p) {
+                            p->pc = pc;
+                        }
+                        pthread_mutex_unlock(&mutex_cola_exec);
+                        
+                        // CRÍTICO: Re-serializar y enviar el proceso de vuelta a la CPU
+                        pthread_mutex_lock(&mutex_cola_exec);
+                        pcb* proceso_padre = buscar_pcb_por_pid(cola_exec, pid);
+                        if (proceso_padre) {
+                            int size;
+                            void* buffer = serializar_pcb(proceso_padre, &size);
+                            
+                            t_paquete* paquete = crear_paquete();
+                            paquete->codigo_operacion = PROCESSO;
+                            agregar_a_paquete(paquete, buffer, size);
+                            
+                            // Enviar a la misma CPU que está manejando este socket
+                            enviar_paquete(paquete, socket_cpu, logger_kernel);
+                            
+                            eliminar_paquete(paquete);
+                            free(buffer);
+                        }
+                        pthread_mutex_unlock(&mutex_cola_exec);
+                        
+                        log_info(logger_kernel, "## (%d) - Proceso hijo creado. Padre continúa ejecutando", pid);
+                        string_array_destroy(partes);
+                        free(linea);
+                        break;
+                    }
+                    
+                    // Para el resto de syscalls, sí remover de EXEC
                     pthread_mutex_lock(&mutex_cola_exec);
                     pcb* p = buscar_y_remover_de_exec(pid);
                     pthread_mutex_unlock(&mutex_cola_exec);
 
                     if (!p) {
                         log_error(logger_kernel, "No se encontró el PCB en EXEC para PID %d", pid);
+                        string_array_destroy(partes);
                         free(linea);
                         break;
                     }
@@ -852,16 +910,10 @@ void* manejar_cpu_dispatch(void* ptr_socket) {
                     p->ultima_rafaga_real = rafaga_real_ms;
                     
                     // Calcular y actualizar la nueva estimación para la PRÓXIMA vez
-                    p->estimacion_anterior = (config_kernel_global.ALPHA * p->ultima_rafaga_real) +
-                                             ((1 - config_kernel_global.ALPHA) * estimacion_anterior_snapshot);
+                    p->estimacion_anterior = (config_kernel_global.ALPHA * p->ultima_rafaga_real) + ((1 - config_kernel_global.ALPHA) * estimacion_anterior_snapshot);
                     
-                    log_info(logger_kernel, "PID: %d - Ráfaga real: %.2f ms. Nueva estimación: %.2f ms",
-                             p->pid, rafaga_real_ms, p->estimacion_anterior);
 
                     p->pc = pc;
-
-                    char** partes = string_split(linea, " ");
-                    log_info(logger_kernel, "## (%d) - Solicitó syscall: %s", pid, partes[0]);
 
                     if (strcmp(partes[0], "IO") == 0) {
                         char* dispositivo = partes[1];
@@ -880,6 +932,13 @@ void* manejar_cpu_dispatch(void* ptr_socket) {
                             imprimir_metricas(p);
                             notificar_finalizacion_a_memoria(p->pid);
                             
+                            // Despertar planificador de largo plazo para procesos hijos en NEW
+                            pthread_mutex_lock(&mutex_cola_new);
+                            if (!list_is_empty(cola_new)) {
+                                sem_post(&sem_procesos_en_new_o_suspended_ready);
+                            }
+                            pthread_mutex_unlock(&mutex_cola_new);
+                            
                         } else {
                             bloquear_por_io(p, dispositivo_io, tiempo);
                         }
@@ -894,6 +953,13 @@ void* manejar_cpu_dispatch(void* ptr_socket) {
 
                             imprimir_metricas(p);
                             notificar_finalizacion_a_memoria(p->pid);
+                            
+                            // Despertar planificador de largo plazo para procesos hijos en NEW
+                            pthread_mutex_lock(&mutex_cola_new);
+                            if (!list_is_empty(cola_new)) {
+                                sem_post(&sem_procesos_en_new_o_suspended_ready);
+                            }
+                            pthread_mutex_unlock(&mutex_cola_new);
                         } else {
                             pthread_mutex_lock(&mutex_cola_ready);
                             list_add(cola_ready, p);
@@ -916,30 +982,14 @@ void* manejar_cpu_dispatch(void* ptr_socket) {
                         imprimir_metricas(p);
                         liberar_cpu_y_asignacion_de_proceso(p->pid);
                         notificar_finalizacion_a_memoria(p->pid);
-                    } else if (strcmp(partes[0], "INIT_PROC") == 0) {
-                        char* archivo = partes[1];
-                        int tamanio = atoi(partes[2]);
                         
-                        // Solo crear el nuevo proceso hijo
-                        crear_nuevo_proceso(archivo, tamanio);
-                        
-                        // El proceso padre debe volver a READY para permitir que otros procesos usen la CPU
-                        
-                        // Liberar la CPU primero
-                        liberar_cpu_de_proceso(p->pid);
-                        
-                        // Mover el proceso padre a READY
-                        pthread_mutex_lock(&mutex_cola_ready);
-                        list_add(cola_ready, p);
-                        cambiar_estado(p, READY);
-                        pthread_mutex_unlock(&mutex_cola_ready);
-                        
-                        // Para SRT, verificar si este proceso debe desalojar uno en ejecución
-                        if (strcmp(config_kernel_global.ALGORITMO_CORTO_PLAZO, "SRT") == 0) {
-                            verificar_desalojo_srt(p);
+                        // CRÍTICO: Cuando un proceso termina, despertar al planificador de largo plazo
+                        // para que procese los procesos hijos que están esperando en NEW
+                        pthread_mutex_lock(&mutex_cola_new);
+                        if (!list_is_empty(cola_new)) {
+                            sem_post(&sem_procesos_en_new_o_suspended_ready);
                         }
-                        
-                        sem_post(&sem_procesos_en_ready);
+                        pthread_mutex_unlock(&mutex_cola_new);
                     }
 
                     string_array_destroy(partes);
@@ -1557,8 +1607,8 @@ void crear_nuevo_proceso(char* archivo, int tamanio) {
     list_add(cola_new, nuevo);
     pthread_mutex_unlock(&mutex_cola_new);
 
-    // CRÍTICO: Señalizar al planificador de largo plazo que hay un nuevo proceso
-    sem_post(&sem_procesos_en_new_o_suspended_ready);
+    // NO señalizar inmediatamente si hay procesos ejecutando (INIT_PROC)
+    // El planificador será señalizado cuando el padre termine
 }
 
 
@@ -1788,10 +1838,6 @@ void registrar_cpu_dispatch(int socket_dispatch, int id_cpu) {
     list_add(lista_cpus, cpu);
     log_info(logger_kernel, "CPU %d registrada en DISPATCH. Total CPUs: %d", id_cpu, list_size(lista_cpus));
     
-    // Mostrar estado de todas las CPUs
-    for (int i = 0; i < list_size(lista_cpus); i++) {
-        cpu_conexion* cpu = list_get(lista_cpus, i);
-    }
 
     // Intentar asociar sockets INTERRUPT pendientes
     for (int i = 0; i < list_size(sockets_interrupt_pendientes); i++) {
