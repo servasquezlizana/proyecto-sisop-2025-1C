@@ -876,6 +876,7 @@ void* manejar_cpu_dispatch(void* ptr_socket) {
                             list_add(cola_exit, p);
                             cambiar_estado(p, EXIT);
                             pthread_mutex_unlock(&mutex_cola_exit);
+
                             liberar_cpu_y_asignacion_de_proceso(p->pid);
                             imprimir_metricas(p);
                             notificar_finalizacion_a_memoria(p->pid);
@@ -893,6 +894,7 @@ void* manejar_cpu_dispatch(void* ptr_socket) {
                             pthread_mutex_unlock(&mutex_cola_exit);
 
                             imprimir_metricas(p);
+                            liberar_cpu_y_asignacion_de_proceso(p->pid);
                             notificar_finalizacion_a_memoria(p->pid);
                         } else {
                             pthread_mutex_lock(&mutex_cola_ready);
@@ -1293,6 +1295,7 @@ void* hilo_esperar_respuesta_io(void* args) {
         }
 
         if (p != NULL) {
+            log_info(logger_kernel, "## (%d) - Finaliza el proceso", p->pid);
             pthread_mutex_lock(&mutex_cola_exit);
             cambiar_estado(p, EXIT);
             list_add(cola_exit, p);
@@ -1323,6 +1326,7 @@ void* hilo_esperar_respuesta_io(void* args) {
                         pthread_mutex_unlock(&mutex_cola_suspended_blocked);
                     }
                     if (p != NULL) {
+                        log_info(logger_kernel, "## (%d) - Finaliza el proceso", proceso->pid);
                         pthread_mutex_lock(&mutex_cola_exit);
                         cambiar_estado(proceso, EXIT);
                         list_add(cola_exit, proceso);
