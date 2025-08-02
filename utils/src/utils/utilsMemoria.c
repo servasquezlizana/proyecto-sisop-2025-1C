@@ -128,8 +128,6 @@ bool handshake_recibidos(int respuestaEsperada, int respuestaAEnviar, int fd_con
 t_paquete_kernel* recibir_paquete_kernel(int cliente_kernel){
     t_paquete_kernel* paquete = malloc(sizeof(t_paquete_kernel));
     paquete->buffer = malloc(sizeof(t_buffer));
-    
-    log_info(logger_memoria, "Esperando recibir paquete de kernel..");
 
     if (recv(cliente_kernel, &(paquete->codigo_operacion), sizeof(int), MSG_WAITALL) <= 0) {
         log_warning(logger_memoria, "Error al recibir código de operación");
@@ -138,7 +136,7 @@ t_paquete_kernel* recibir_paquete_kernel(int cliente_kernel){
         return NULL;
     }
 
-    log_info(logger_memoria, "recibio COD OP: %d", paquete->codigo_operacion);
+    log_info(logger_memoria, "Recibio de Kernel COD OP: %d", paquete->codigo_operacion);
 
     if (recv(cliente_kernel, &(paquete->buffer->size), sizeof(int), MSG_WAITALL) <= 0) {
         log_warning(logger_memoria, "Error al recibir tamaño del buffer");
@@ -163,8 +161,6 @@ t_paquete_kernel* recibir_paquete_kernel(int cliente_kernel){
 t_paquete_CPU* recibir_paquete_cpu(int cliente_CPU){
     t_paquete_CPU* paquete = malloc(sizeof(t_paquete_kernel));
     paquete->buffer = malloc(sizeof(t_buffer));
-
-    log_info(logger_memoria, "entro a la funcion recibir paquete CPU");
 
     if (recv(cliente_CPU, &(paquete->codigo_operacion), sizeof(int), MSG_WAITALL) <= 0) {
         log_warning(logger_memoria, "Error al recibir código de operación");
@@ -678,7 +674,6 @@ bool guardar_pagina_en_swap(int pid, int nro_pagina, void *contenido) {
                 t_pagina_swap *existente = list_get(paginas_en_swap, j);
                 if (existente->pid == pid && existente->nro_pagina == nro_pagina) {
                     existente->frame_swap = i;
-                    log_warning(logger_memoria, "SWAP: PID %d - Página %d ya estaba. Actualizado a frame %d", pid, nro_pagina, i);
                     pthread_mutex_unlock(&swap->mutex);
                     return true;
                 }
@@ -782,7 +777,7 @@ void* cargar_pagina_desde_swap(int pid, int nro_pagina) {
                 return NULL;
             }
 
-            usleep((useconds_t)config_data_memoria.RETARDO_SWAP*1000); 
+            usleep(config_data_memoria.RETARDO_SWAP*1000); 
             size_t leidos = fread(contenido, swap->tam_pagina, 1, swap->archivo);
             if (leidos != 1) {
                 free(contenido);
@@ -1075,7 +1070,7 @@ t_entrada_pagina* buscar_entrada_pagina(int pid, char** tokens) {
         return NULL;
     }
 
-    log_info(logger_memoria, "##PID %d - Entrada de página: %d", pid, entrada_idx);
+    log_info(logger_memoria, "## PID %d - Entrada de página: %d", pid, entrada_idx);
     t_entrada_pagina* entrada = list_get(actual->contenido.entradas_pagina, entrada_idx);
     pthread_mutex_unlock(&tabla_mxt);
 
@@ -1294,8 +1289,6 @@ void recibir_pagina(int socket, t_paquete_CPU* paquete) {
     pthread_mutex_unlock(&tabla_mxt);
 
     contenido[config_data_memoria.TAM_PAGINA] = '\0'; // por seguridad si es string
-
-    log_info(logger_memoria, "##PID %d - Marco %d - Página leída: %s", pid, marco, contenido);
 
     enviar_paquete_instruccion(socket, contenido, PAGINA, logger_memoria, config_data_memoria.RETARDO_MEMORIA);
 
