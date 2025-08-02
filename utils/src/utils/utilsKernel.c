@@ -13,6 +13,10 @@ int contador_pid = 0;
 // Lista temporal de sockets INTERRUPT no asociados
 t_list* sockets_interrupt_pendientes;
 
+// Lista de timers de suspensión activos
+t_list* timers_suspension;
+pthread_mutex_t mutex_timers_suspension;
+
 // Variable para el config (para poder liberarlo al final)
 extern t_config* config_global_ptr;
 
@@ -97,6 +101,12 @@ void inicializar_lista_mutex_cpus(){
     pthread_mutex_init(&mutex_lista_cpus, NULL);
 }
 
+// Inicializa la lista de timers de suspensión
+void inicializar_lista_timers_suspension(){
+    timers_suspension = list_create();
+    pthread_mutex_init(&mutex_timers_suspension, NULL);
+}
+
 // Inicializa la lista de asignaciones de CPU a procesos
 void inicializar_lista_asignacion_cpus(){
     asignaciones_cpu = list_create();
@@ -146,6 +156,24 @@ void destruir_semaforos(){
     sem_destroy(&sem_procesos_en_new_o_suspended_ready);
     sem_destroy(&sem_procesos_en_blocked);
     sem_destroy(&sem_procesos_en_ready);
+}
+
+// Libera la lista de timers de suspensión
+void destruir_lista_timers_suspension(){
+    pthread_mutex_lock(&mutex_timers_suspension);
+    
+    // Cancelar todos los timers activos
+    for (int i = 0; i < list_size(timers_suspension); i++) {
+        timer_suspension* timer = list_get(timers_suspension, i);
+        if (timer->activo) {
+            timer->activo = false;
+            pthread_cancel(timer->timer_thread);
+        }
+    }
+    
+    list_destroy_and_destroy_elements(timers_suspension, liberar_timer_suspension);
+    pthread_mutex_unlock(&mutex_timers_suspension);
+    pthread_mutex_destroy(&mutex_timers_suspension);
 }
 
 // FUNCIONES DE PCB Y ESTADOS
@@ -477,10 +505,11 @@ void liberar_cpu_y_asignacion_de_proceso(int pid) {
 // PLANIFICADORES
 
 // Planificador de largo plazo: mueve procesos de NEW/SUSPENDED_READY a READY según el algoritmo configurado
+// PRIORIDAD: SUSPENDED_READY tiene prioridad sobre NEW
 void* planificador_largo_plazo(void* arg) {
 
     while (1) {
-        // Esperar que haya procesos en NEW
+        // Esperar que haya procesos en NEW o SUSPENDED_READY
         sem_wait(&sem_procesos_en_new_o_suspended_ready);
 
         // CRÍTICO: Si hay procesos ejecutando, NO procesar NEW (para INIT_PROC)
@@ -493,81 +522,163 @@ void* planificador_largo_plazo(void* arg) {
             continue;
         }
 
-        // Procesar solo procesos de NEW según el algoritmo
-        pthread_mutex_lock(&mutex_cola_new);
-        int cantidad_new = list_size(cola_new);
+        // PRIORIDAD 1: Procesar SUSPENDED_READY antes que NEW
+        pthread_mutex_lock(&mutex_cola_suspended_ready);
+        bool hay_suspended_ready = !list_is_empty(cola_suspended_ready);
         
-        if (cantidad_new == 0) {
-            pthread_mutex_unlock(&mutex_cola_new);
-            continue;
+        if (hay_suspended_ready) {
+            // Procesar según algoritmo configurado desde SUSPENDED_READY
+            if (strcmp(config_kernel_global.ALGORITMO_INGRESO_A_READY, "FIFO") == 0) {
+                while (!list_is_empty(cola_suspended_ready)) {
+                    pcb* proceso = list_get(cola_suspended_ready, 0);
+                    
+                    if (memoria_disponible(proceso->pid, proceso->memoria_requerida) && 
+                        desuspender_proceso_en_memoria(proceso->pid, proceso->memoria_requerida)) {
+                        list_remove(cola_suspended_ready, 0);
+                        pthread_mutex_unlock(&mutex_cola_suspended_ready);
+                        
+                        pthread_mutex_lock(&mutex_cola_ready);
+                        cambiar_estado(proceso, READY);
+                        list_add(cola_ready, proceso);
+                        pthread_mutex_unlock(&mutex_cola_ready);
+                        
+                        log_info(logger_kernel, "## (%d) - SUSPENDED_READY a READY (FIFO)", proceso->pid);
+                        
+                        // Para SRT, verificar si este proceso debe desalojar uno en ejecución
+                        if (strcmp(config_kernel_global.ALGORITMO_CORTO_PLAZO, "SRT") == 0) {
+                            verificar_desalojo_srt(proceso);
+                        }
+                        
+                        sem_post(&sem_procesos_en_ready);
+                        pthread_mutex_lock(&mutex_cola_suspended_ready);
+                    } else {
+                        break; // No hay memoria o no se pudo desuspender
+                    }
+                }
+            } 
+            else if (strcmp(config_kernel_global.ALGORITMO_INGRESO_A_READY, "PMCP") == 0) {
+                while (!list_is_empty(cola_suspended_ready)) {
+                    // Buscar el proceso más chico en SUSPENDED_READY
+                    pcb* proceso_min = NULL;
+                    int index_min = -1;
+                    
+                    for (int i = 0; i < list_size(cola_suspended_ready); i++) {
+                        pcb* p = list_get(cola_suspended_ready, i);
+                        if (proceso_min == NULL || p->memoria_requerida < proceso_min->memoria_requerida) {
+                            proceso_min = p;
+                            index_min = i;
+                        }
+                    }
+                    
+                    if (proceso_min != NULL && 
+                        memoria_disponible(proceso_min->pid, proceso_min->memoria_requerida) &&
+                        desuspender_proceso_en_memoria(proceso_min->pid, proceso_min->memoria_requerida)) {
+                        list_remove(cola_suspended_ready, index_min);
+                        pthread_mutex_unlock(&mutex_cola_suspended_ready);
+                        
+                        pthread_mutex_lock(&mutex_cola_ready);
+                        cambiar_estado(proceso_min, READY);
+                        list_add(cola_ready, proceso_min);
+                        pthread_mutex_unlock(&mutex_cola_ready);
+                        
+                        log_info(logger_kernel, "## (%d) - SUSPENDED_READY a READY (PMCP)", proceso_min->pid);
+                        
+                        // Para SRT, verificar si este proceso debe desalojar uno en ejecución
+                        if (strcmp(config_kernel_global.ALGORITMO_CORTO_PLAZO, "SRT") == 0) {
+                            verificar_desalojo_srt(proceso_min);
+                        }
+                        
+                        sem_post(&sem_procesos_en_ready);
+                        pthread_mutex_lock(&mutex_cola_suspended_ready);
+                    } else {
+                        break; // No hay memoria o no se pudo desuspender
+                    }
+                }
+            }
         }
+        pthread_mutex_unlock(&mutex_cola_suspended_ready);
 
-        if (strcmp(config_kernel_global.ALGORITMO_INGRESO_A_READY, "FIFO") == 0) {
-            // FIFO: procesar en orden de llegada (todos los que tengan memoria)
-            while (!list_is_empty(cola_new)) {
-                pcb* proceso = list_get(cola_new, 0);
-                
-                if (enviar_proceso_a_memoria(proceso->pid, proceso->memoria_requerida, proceso->path_archivo)) {
-                    list_remove(cola_new, 0);
-                    pthread_mutex_unlock(&mutex_cola_new);
-                    
-                    pthread_mutex_lock(&mutex_cola_ready);
-                    list_add(cola_ready, proceso);
-                    cambiar_estado(proceso, READY);
-                    pthread_mutex_unlock(&mutex_cola_ready);
-                    
-                    // Para SRT, verificar si este proceso debe desalojar uno en ejecución
-                    if (strcmp(config_kernel_global.ALGORITMO_CORTO_PLAZO, "SRT") == 0) {
-                        verificar_desalojo_srt(proceso);
+        // PRIORIDAD 2: Solo procesar NEW si no hay procesos en SUSPENDED_READY
+        pthread_mutex_lock(&mutex_cola_suspended_ready);
+        if (list_is_empty(cola_suspended_ready)) {
+            pthread_mutex_unlock(&mutex_cola_suspended_ready);
+            
+            // Procesar procesos de NEW según el algoritmo
+            pthread_mutex_lock(&mutex_cola_new);
+            int cantidad_new = list_size(cola_new);
+            
+            if (cantidad_new > 0) {
+                if (strcmp(config_kernel_global.ALGORITMO_INGRESO_A_READY, "FIFO") == 0) {
+                    // FIFO: procesar en orden de llegada (todos los que tengan memoria)
+                    while (!list_is_empty(cola_new)) {
+                        pcb* proceso = list_get(cola_new, 0);
+                        
+                        if (enviar_proceso_a_memoria(proceso->pid, proceso->memoria_requerida, proceso->path_archivo)) {
+                            list_remove(cola_new, 0);
+                            pthread_mutex_unlock(&mutex_cola_new);
+                            
+                            pthread_mutex_lock(&mutex_cola_ready);
+                            list_add(cola_ready, proceso);
+                            cambiar_estado(proceso, READY);
+                            pthread_mutex_unlock(&mutex_cola_ready);
+                            
+                            log_info(logger_kernel, "## (%d) - NEW a READY (FIFO)", proceso->pid);
+                            
+                            // Para SRT, verificar si este proceso debe desalojar uno en ejecución
+                            if (strcmp(config_kernel_global.ALGORITMO_CORTO_PLAZO, "SRT") == 0) {
+                                verificar_desalojo_srt(proceso);
+                            }
+                            
+                            sem_post(&sem_procesos_en_ready);
+                            pthread_mutex_lock(&mutex_cola_new);
+                        } else {
+                            break;
+                        }
                     }
-                    
-                    sem_post(&sem_procesos_en_ready);
-                    
-                    pthread_mutex_lock(&mutex_cola_new);
-                } else {
-                    break;
+                } 
+                else if (strcmp(config_kernel_global.ALGORITMO_INGRESO_A_READY, "PMCP") == 0) {
+                    // PROCESO_MAS_CHICO_PRIMERO: procesar por tamaño ascendente
+                    while (!list_is_empty(cola_new)) {
+                        // Buscar el proceso más chico
+                        pcb* proceso_min = NULL;
+                        int index_min = -1;
+                        
+                        for (int i = 0; i < list_size(cola_new); i++) {
+                            pcb* p = list_get(cola_new, i);
+                            if (proceso_min == NULL || p->memoria_requerida < proceso_min->memoria_requerida) {
+                                proceso_min = p;
+                                index_min = i;
+                            }
+                        }
+                        
+                        if (proceso_min != NULL && enviar_proceso_a_memoria(proceso_min->pid, proceso_min->memoria_requerida, proceso_min->path_archivo)) {
+                            list_remove(cola_new, index_min);
+                            pthread_mutex_unlock(&mutex_cola_new);
+                            
+                            pthread_mutex_lock(&mutex_cola_ready);
+                            list_add(cola_ready, proceso_min);
+                            cambiar_estado(proceso_min, READY);
+                            pthread_mutex_unlock(&mutex_cola_ready);
+                            
+                            log_info(logger_kernel, "## (%d) - NEW a READY (PMCP)", proceso_min->pid);
+                            
+                            // Para SRT, verificar si este proceso debe desalojar uno en ejecución
+                            if (strcmp(config_kernel_global.ALGORITMO_CORTO_PLAZO, "SRT") == 0) {
+                                verificar_desalojo_srt(proceso_min);
+                            }
+                            
+                            sem_post(&sem_procesos_en_ready);
+                            pthread_mutex_lock(&mutex_cola_new);
+                        } else {
+                            break;
+                        }
+                    }
                 }
             }
-        } 
-        else if (strcmp(config_kernel_global.ALGORITMO_INGRESO_A_READY, "PMCP") == 0) {
-            // PROCESO_MAS_CHICO_PRIMERO: procesar por tamaño ascendente
-            while (!list_is_empty(cola_new)) {
-                // Buscar el proceso más chico
-                pcb* proceso_min = NULL;
-                int index_min = -1;
-                
-                for (int i = 0; i < list_size(cola_new); i++) {
-                    pcb* p = list_get(cola_new, i);
-                    if (proceso_min == NULL || p->memoria_requerida < proceso_min->memoria_requerida) {
-                        proceso_min = p;
-                        index_min = i;
-                    }
-                }
-                
-                if (proceso_min != NULL && enviar_proceso_a_memoria(proceso_min->pid, proceso_min->memoria_requerida, proceso_min->path_archivo)) {
-                    list_remove(cola_new, index_min);
-                    pthread_mutex_unlock(&mutex_cola_new);
-                    
-                    pthread_mutex_lock(&mutex_cola_ready);
-                    list_add(cola_ready, proceso_min);
-                    cambiar_estado(proceso_min, READY);
-                    pthread_mutex_unlock(&mutex_cola_ready);
-                    
-                    // Para SRT, verificar si este proceso debe desalojar uno en ejecución
-                    if (strcmp(config_kernel_global.ALGORITMO_CORTO_PLAZO, "SRT") == 0) {
-                        verificar_desalojo_srt(proceso_min);
-                    }
-                    
-                    sem_post(&sem_procesos_en_ready);
-                    
-                    pthread_mutex_lock(&mutex_cola_new);
-                } else {
-                    break;
-                }
-            }
+            pthread_mutex_unlock(&mutex_cola_new);
+        } else {
+            pthread_mutex_unlock(&mutex_cola_suspended_ready);
         }
-        
-        pthread_mutex_unlock(&mutex_cola_new);
     }
 }
 
@@ -681,48 +792,11 @@ void* planificador_corto_plazo(void* arg) {
 // Planificador Mediano Plazo: suspende procesos bloqueados por mucho tiempo
 void* planificador_mediano_plazo(void* arg) {
     while (1) {
-        pthread_mutex_lock(&mutex_cola_blocked);
-        for (int i = 0; i < list_size(cola_blocked); i++) {
-            pcb* p = list_get(cola_blocked, i);
-            time_t ahora = time(NULL);
-            double tiempo_bloqueado = difftime(ahora, p->tiempo_inicio_estado);
-            if (tiempo_bloqueado * 1000 > config_kernel_global.TIEMPO_SUSPENSION) {
-                list_remove(cola_blocked, i);
-                pthread_mutex_unlock(&mutex_cola_blocked);
-                pthread_mutex_lock(&mutex_cola_suspended_blocked);
-                mover_proceso(NULL, cola_suspended_blocked, p, SUSPENDED_BLOCKED);
-                pthread_mutex_unlock(&mutex_cola_suspended_blocked);
-                suspender_proceso_en_memoria(p->pid);
-                log_info(logger_kernel, "## (%d) Suspendido por bloqueo prolongado", p->pid);
-                pthread_mutex_lock(&mutex_cola_blocked);
-                i--;
-                //usleep(100); // 100ms delay para evitar race conditions con memoria
-            }
-        }
-        pthread_mutex_unlock(&mutex_cola_blocked);
-
-        pthread_mutex_lock(&mutex_cola_suspended_blocked);
-        for (int i = 0; i < list_size(cola_suspended_blocked); i++) {
-            pcb* p = list_get(cola_suspended_blocked, i);
-            
-            if (0) {
-                list_remove(cola_suspended_blocked, i);
-                pthread_mutex_unlock(&mutex_cola_suspended_blocked);
-                pthread_mutex_lock(&mutex_cola_suspended_ready);
-                mover_proceso(NULL, cola_suspended_ready, p, SUSPENDED_READY);
-                pthread_mutex_unlock(&mutex_cola_suspended_ready);
-                sem_post(&sem_procesos_en_new_o_suspended_ready);
-                pthread_mutex_lock(&mutex_cola_suspended_blocked);
-                i--;
-            }
-        }
-        pthread_mutex_unlock(&mutex_cola_suspended_blocked);
+        // El planificador de mediano plazo ahora solo se encarga de:
+        // 1. Verificar si hay procesos en SUSPENDED_READY que puedan pasar a READY
         
-        // Verificar si hay procesos en SUSPENDED_READY que puedan pasar a READY
         pthread_mutex_lock(&mutex_cola_suspended_ready);
-        if (list_is_empty(cola_suspended_ready)) {
-            pthread_mutex_unlock(&mutex_cola_suspended_ready);
-        } else {
+        if (!list_is_empty(cola_suspended_ready)) {
             for (int i = 0; i < list_size(cola_suspended_ready); i++) {
                 pcb* p = list_get(cola_suspended_ready, i);
                 if (memoria_disponible(p->pid, p->memoria_requerida)) {
@@ -748,8 +822,8 @@ void* planificador_mediano_plazo(void* arg) {
                     i--;
                 }
             }
-            pthread_mutex_unlock(&mutex_cola_suspended_ready);
         }
+        pthread_mutex_unlock(&mutex_cola_suspended_ready);
         
         sleep(1);
     }
@@ -928,7 +1002,6 @@ void* manejar_cpu_dispatch(void* ptr_socket) {
                             list_add(cola_exit, p);
                             cambiar_estado(p, EXIT);
                             pthread_mutex_unlock(&mutex_cola_exit);
-
                             liberar_cpu_y_asignacion_de_proceso(p->pid);
                             imprimir_metricas(p);
                             notificar_finalizacion_a_memoria(p->pid);
@@ -953,7 +1026,6 @@ void* manejar_cpu_dispatch(void* ptr_socket) {
                             pthread_mutex_unlock(&mutex_cola_exit);
 
                             imprimir_metricas(p);
-                            liberar_cpu_y_asignacion_de_proceso(p->pid);
                             notificar_finalizacion_a_memoria(p->pid);
                             
                             // Despertar planificador de largo plazo para procesos hijos en NEW
@@ -1256,6 +1328,10 @@ void bloquear_por_io(pcb* p, t_dispositivo_io* disp, int tiempo) {
     list_add(cola_blocked, p);
     cambiar_estado(p, BLOCKED);
     pthread_mutex_unlock(&mutex_cola_blocked);
+    
+    // INICIAR TIMER DE SUSPENSIÓN cuando el proceso entra a BLOCKED
+    iniciar_timer_suspension(p->pid);
+    
     sem_post(&sem_procesos_en_blocked);
     sem_post(&sem_procesos_en_ready); //habia q avisar al plani de cortoo
     log_info(logger_kernel, "## (%d) - Bloqueado por IO: %s", p->pid, disp->nombre);
@@ -1345,7 +1421,6 @@ void* hilo_esperar_respuesta_io(void* args) {
         }
 
         if (p != NULL) {
-            log_info(logger_kernel, "## (%d) - Finaliza el proceso", p->pid);
             pthread_mutex_lock(&mutex_cola_exit);
             cambiar_estado(p, EXIT);
             list_add(cola_exit, p);
@@ -1376,7 +1451,6 @@ void* hilo_esperar_respuesta_io(void* args) {
                         pthread_mutex_unlock(&mutex_cola_suspended_blocked);
                     }
                     if (p != NULL) {
-                        log_info(logger_kernel, "## (%d) - Finaliza el proceso", proceso->pid);
                         pthread_mutex_lock(&mutex_cola_exit);
                         cambiar_estado(proceso, EXIT);
                         list_add(cola_exit, proceso);
@@ -1557,6 +1631,9 @@ void replanificar_por_fin_de_io(int pid_recibido) {
     pthread_mutex_unlock(&mutex_cola_blocked);
 
     if (proceso != NULL) {
+        // CANCELAR TIMER DE SUSPENSIÓN cuando el proceso sale de BLOCKED
+        cancelar_timer_suspension(pid_recibido);
+        
         log_info(logger_kernel, "## (%d) finalizó IO y pasa a READY", pid_recibido);
         
         pthread_mutex_lock(&mutex_cola_ready);
@@ -1579,11 +1656,15 @@ void replanificar_por_fin_de_io(int pid_recibido) {
     pthread_mutex_unlock(&mutex_cola_suspended_blocked);
 
     if (proceso != NULL) {
+        log_info(logger_kernel, "## (%d) finalizó IO desde SUSPENDED_BLOCKED y pasa a SUSPENDED_READY", pid_recibido);
         
         pthread_mutex_lock(&mutex_cola_suspended_ready);
         cambiar_estado(proceso, SUSPENDED_READY);
         list_add(cola_suspended_ready, proceso);
         pthread_mutex_unlock(&mutex_cola_suspended_ready);
+        
+        // Notificar al planificador de largo plazo
+        sem_post(&sem_procesos_en_new_o_suspended_ready);
     }
 }
 
@@ -1986,6 +2067,10 @@ void limpiar_memoria_kernel() {
     destruir_lista_y_mutex_dispositivos_io();
     log_info(logger_kernel, "Lista de dispositivos IO liberada");
     
+    // Liberar lista de timers de suspensión
+    destruir_lista_timers_suspension();
+    log_info(logger_kernel, "Lista de timers de suspensión liberada");
+    
     // Liberar lista de CPUs y asignaciones
     pthread_mutex_lock(&mutex_lista_cpus);
     list_destroy_and_destroy_elements(lista_cpus, free);
@@ -2029,4 +2114,113 @@ void liberar_pcb(void* pcb_ptr){
     }
 
     free(proceso);
+}
+
+// FUNCIONES DE TIMER DE SUSPENSIÓN
+
+// Libera la memoria de un timer de suspensión
+void liberar_timer_suspension(void* timer_ptr) {
+    timer_suspension* timer = (timer_suspension*) timer_ptr;
+    free(timer);
+}
+
+// Inicia un timer de suspensión para un proceso
+void iniciar_timer_suspension(int pid) {
+    timer_suspension* timer = malloc(sizeof(timer_suspension));
+    timer->pid = pid;
+    timer->activo = true;
+    
+    args_timer_suspension* args = malloc(sizeof(args_timer_suspension));
+    args->pid = pid;
+    args->timer_info = timer;
+    
+    pthread_mutex_lock(&mutex_timers_suspension);
+    list_add(timers_suspension, timer);
+    pthread_mutex_unlock(&mutex_timers_suspension);
+    
+    int err = pthread_create(&timer->timer_thread, NULL, hilo_timer_suspension, args);
+    if (err != 0) {
+        log_error(logger_kernel, "Error al crear timer de suspensión para PID %d: %s", pid, strerror(err));
+        pthread_mutex_lock(&mutex_timers_suspension);
+        list_remove_element(timers_suspension, timer);
+        pthread_mutex_unlock(&mutex_timers_suspension);
+        free(timer);
+        free(args);
+        return;
+    }
+    
+    pthread_detach(timer->timer_thread);
+    log_info(logger_kernel, "## (%d) - Timer de suspensión iniciado (%.0f ms)", pid, config_kernel_global.TIEMPO_SUSPENSION);
+}
+
+// Cancela el timer de suspensión de un proceso
+void cancelar_timer_suspension(int pid) {
+    pthread_mutex_lock(&mutex_timers_suspension);
+    
+    for (int i = 0; i < list_size(timers_suspension); i++) {
+        timer_suspension* timer = list_get(timers_suspension, i);
+        if (timer->pid == pid && timer->activo) {
+            timer->activo = false;
+            pthread_cancel(timer->timer_thread);
+            list_remove(timers_suspension, i);
+            free(timer);
+            log_info(logger_kernel, "## (%d) - Timer de suspensión cancelado", pid);
+            break;
+        }
+    }
+    
+    pthread_mutex_unlock(&mutex_timers_suspension);
+}
+
+// Hilo que ejecuta el timer de suspensión
+void* hilo_timer_suspension(void* args) {
+    args_timer_suspension* datos = (args_timer_suspension*) args;
+    int pid = datos->pid;
+    timer_suspension* timer_info = datos->timer_info;
+    free(datos);
+    
+    // Convertir TIEMPO_SUSPENSION de milisegundos a segundos para sleep
+    //double tiempo_suspension_segundos = config_kernel_global.TIEMPO_SUSPENSION / 1000.0;
+    
+    // Usar usleep para mayor precisión (microsegundos)
+    usleep((useconds_t)(config_kernel_global.TIEMPO_SUSPENSION * 1000));
+    
+    // Verificar si el timer sigue activo
+    pthread_mutex_lock(&mutex_timers_suspension);
+    if (!timer_info->activo) {
+        pthread_mutex_unlock(&mutex_timers_suspension);
+        return NULL;
+    }
+    
+    // Remover el timer de la lista
+    list_remove_element(timers_suspension, timer_info);
+    pthread_mutex_unlock(&mutex_timers_suspension);
+    
+    log_info(logger_kernel, "## (%d) - Timer de suspensión expirado, verificando si está en BLOCKED", pid);
+    
+    // Verificar si el proceso aún está en BLOCKED y moverlo a SUSPENDED_BLOCKED
+    pthread_mutex_lock(&mutex_cola_blocked);
+    pcb* proceso = buscar_y_remover_de_lista_por_pid(cola_blocked, pid);
+    pthread_mutex_unlock(&mutex_cola_blocked);
+    
+    if (proceso != NULL) {
+        // El proceso aún está en BLOCKED, moverlo a SUSPENDED_BLOCKED
+        pthread_mutex_lock(&mutex_cola_suspended_blocked);
+        cambiar_estado(proceso, SUSPENDED_BLOCKED);
+        list_add(cola_suspended_blocked, proceso);
+        pthread_mutex_unlock(&mutex_cola_suspended_blocked);
+        
+        // Informar a memoria que debe suspender el proceso
+        suspender_proceso_en_memoria(proceso->pid);
+        
+        log_info(logger_kernel, "## (%d) - Suspendido por tiempo de bloqueo excedido", pid);
+        
+        // Notificar al planificador de largo plazo que puede haber memoria disponible
+        sem_post(&sem_procesos_en_new_o_suspended_ready);
+    } else {
+        log_info(logger_kernel, "## (%d) - El proceso ya no está en BLOCKED, timer ignorado", pid);
+    }
+    
+    free(timer_info);
+    return NULL;
 }

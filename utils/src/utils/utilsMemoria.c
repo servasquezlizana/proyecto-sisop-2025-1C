@@ -192,7 +192,7 @@ t_paquete_CPU* recibir_paquete_cpu(int cliente_CPU){
 t_swap_manager* inicializar_swap() {
     swap = malloc(sizeof(t_swap_manager));
 
-    int cantidad_marcos = config_data_memoria.TAM_MEMORIA / config_data_memoria.TAM_PAGINA;
+    int cantidad_marcos = (1024*1024) / config_data_memoria.TAM_PAGINA;
 
     swap->tam_pagina = config_data_memoria.TAM_PAGINA;
     swap->cant_frames = cantidad_marcos;

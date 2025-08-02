@@ -125,6 +125,19 @@ typedef struct {
     t_dispositivo_io* dispositivo;
 } t_args_io;
 
+// Estructura para manejar timers de procesos bloqueados
+typedef struct {
+    int pid;
+    pthread_t timer_thread;
+    bool activo;
+} timer_suspension;
+
+// Argumentos para el hilo de timer de suspensión
+typedef struct {
+    int pid;
+    timer_suspension* timer_info;
+} args_timer_suspension;
+
 // LISTAS Y MUTEX GLOBALES
 
 // Lista de CPUs conectadas y su mutex
@@ -134,6 +147,10 @@ extern pthread_mutex_t mutex_lista_cpus;
 // Lista de dispositivos IO y su mutex
 extern t_list* dispositivos_io;
 extern pthread_mutex_t mutex_lista_dispositivos_io;
+
+// Lista de timers de suspensión y su mutex
+extern t_list* timers_suspension;
+extern pthread_mutex_t mutex_timers_suspension;
 
 // Colas de planificación y sus mutex
 extern t_list* cola_new;                // Procesos recién creados
@@ -228,6 +245,14 @@ void* planificador_largo_plazo(void* arg);
 void* planificador_corto_plazo(void* arg);
 void* planificador_mediano_plazo(void* arg);
 void iniciar_planificacion_largo_plazo();
+
+// Funciones de timer de suspensión
+void inicializar_lista_timers_suspension();
+void destruir_lista_timers_suspension();
+void iniciar_timer_suspension(int pid);
+void cancelar_timer_suspension(int pid);
+void* hilo_timer_suspension(void* args);
+void liberar_timer_suspension(void* timer_ptr);
 
 // Envío de procesos a CPU
 void enviar_a_cpu(pcb* proceso);

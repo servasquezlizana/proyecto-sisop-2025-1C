@@ -100,21 +100,12 @@ int main(int argc, char *argv[]) {
     inicializar_lista_asignacion_cpus();
     inicializar_lista_dispositivos_io();
     inicializar_lista_mutex_dispositivos_io();
+    inicializar_lista_timers_suspension();
 
     // 8. Inicializar semáforos
     sem_init(&sem_procesos_en_new_o_suspended_ready, 0, 0);
     sem_init(&sem_procesos_en_ready, 0, 0);
     sem_init(&sem_procesos_en_blocked, 0, 0);
-
-    // Inicializar lista y mutex de dispositivos io
-    inicializar_lista_dispositivos_io();
-    inicializar_lista_mutex_dispositivos_io();
-
-    // Inicializar lista y mutex de cpus
-    inicializar_lista_cpus();
-    inicializar_lista_mutex_cpus();
-    inicializar_lista_asignacion_cpus();
-
 
     printf("Presione ENTER para comenzar la planificación\n");
     getchar();
