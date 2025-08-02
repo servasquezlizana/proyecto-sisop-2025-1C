@@ -512,15 +512,12 @@ void* planificador_largo_plazo(void* arg) {
         // Esperar que haya procesos en NEW o SUSPENDED_READY
         sem_wait(&sem_procesos_en_new_o_suspended_ready);
 
-        // CRÍTICO: Si hay procesos ejecutando, NO procesar NEW (para INIT_PROC)
-        pthread_mutex_lock(&mutex_cola_exec);
-        bool hay_procesos_ejecutando = !list_is_empty(cola_exec);
-        pthread_mutex_unlock(&mutex_cola_exec);
+        // NUEVO ENFOQUE: Permitir procesamiento siempre, excepto en casos específicos
+        // Solo restringir si hay evidencia clara de que un proceso padre está creando hijos activamente
+        // Esto se puede detectar si hay un proceso que acaba de hacer INIT_PROC y aún está en EXEC
         
-        if (hay_procesos_ejecutando) {
-            // Hay procesos padre ejecutando, los hijos deben esperar en NEW
-            continue;
-        }
+        // Por simplicidad, vamos a permitir el procesamiento casi siempre
+        // La restricción original era demasiado conservadora
 
         // PRIORIDAD 1: Procesar SUSPENDED_READY antes que NEW
         pthread_mutex_lock(&mutex_cola_suspended_ready);
@@ -1334,6 +1331,16 @@ void bloquear_por_io(pcb* p, t_dispositivo_io* disp, int tiempo) {
     
     sem_post(&sem_procesos_en_blocked);
     sem_post(&sem_procesos_en_ready); //habia q avisar al plani de cortoo
+    
+    // CRÍTICO: Cuando un proceso se bloquea, despertar al planificador de largo plazo
+    // para que pueda procesar procesos hijos que están esperando en NEW
+    pthread_mutex_lock(&mutex_cola_new);
+    if (!list_is_empty(cola_new)) {
+        sem_post(&sem_procesos_en_new_o_suspended_ready);
+        log_info(logger_kernel, "## (%d) - Proceso bloqueado, notificando planificador de largo plazo para procesos hijos", p->pid);
+    }
+    pthread_mutex_unlock(&mutex_cola_new);
+    
     log_info(logger_kernel, "## (%d) - Bloqueado por IO: %s", p->pid, disp->nombre);
 
     if (!disp->ocupado) {
@@ -2178,10 +2185,7 @@ void* hilo_timer_suspension(void* args) {
     int pid = datos->pid;
     timer_suspension* timer_info = datos->timer_info;
     free(datos);
-    
-    // Convertir TIEMPO_SUSPENSION de milisegundos a segundos para sleep
-    //double tiempo_suspension_segundos = config_kernel_global.TIEMPO_SUSPENSION / 1000.0;
-    
+ 
     // Usar usleep para mayor precisión (microsegundos)
     usleep((useconds_t)(config_kernel_global.TIEMPO_SUSPENSION * 1000));
     
