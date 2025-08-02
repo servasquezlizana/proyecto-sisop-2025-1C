@@ -106,25 +106,33 @@ void inicializar_lista_asignacion_cpus(){
 void inicializar_colas_mutex_planificacion(){
     pthread_mutex_init(&mutex_cola_new, NULL);
     pthread_mutex_init(&mutex_cola_ready, NULL);
+    pthread_mutex_init(&mutex_cola_exec, NULL);
     pthread_mutex_init(&mutex_cola_suspended_ready, NULL);
+    pthread_mutex_init(&mutex_cola_blocked, NULL);
+    pthread_mutex_init(&mutex_cola_suspended_blocked, NULL);
+    pthread_mutex_init(&mutex_cola_exit, NULL);
 }
 
 // Libera la memoria de todas las colas y sus elementos
 void destruir_colas_planificacion() {
-    list_destroy_and_destroy_elements(cola_new, free);
-    list_destroy_and_destroy_elements(cola_ready, free);
-    list_destroy_and_destroy_elements(cola_exec, free);
-    list_destroy_and_destroy_elements(cola_blocked, free);
-    list_destroy_and_destroy_elements(cola_suspended_ready, free);
-    list_destroy_and_destroy_elements(cola_suspended_blocked, free);
-    list_destroy_and_destroy_elements(cola_exit, free);
+    list_destroy_and_destroy_elements(cola_new, liberar_pcb);
+    list_destroy_and_destroy_elements(cola_ready, liberar_pcb);
+    list_destroy_and_destroy_elements(cola_exec, liberar_pcb);
+    list_destroy_and_destroy_elements(cola_blocked, liberar_pcb);
+    list_destroy_and_destroy_elements(cola_suspended_ready, liberar_pcb);
+    list_destroy_and_destroy_elements(cola_suspended_blocked, liberar_pcb);
+    list_destroy_and_destroy_elements(cola_exit, liberar_pcb);
 }
 
 // Libera los mutex de las colas principales
 void destruir_colas_mutex_planificacion(){
     pthread_mutex_destroy(&mutex_cola_new);
     pthread_mutex_destroy(&mutex_cola_ready);
+    pthread_mutex_destroy(&mutex_cola_exec);
     pthread_mutex_destroy(&mutex_cola_suspended_ready);
+    pthread_mutex_destroy(&mutex_cola_blocked);
+    pthread_mutex_destroy(&mutex_cola_suspended_blocked);
+    pthread_mutex_destroy(&mutex_cola_exit);
 } 
 
 // Libera la lista y el mutex de dispositivos IO
@@ -1098,7 +1106,7 @@ void* atender_interrupt(void* ptr_socket) {
     return NULL;
 }
 
-// Handler de IO: gestiona solicitudes de IO (POR AHORA ES UN DISPOSITIVO SOLO --> CAMBIAR ESO)
+// Handler de IO: gestiona solicitudes de IO
 void* atender_io(void* ptr_socket) {
     int server_io = *(int*)ptr_socket;
 
@@ -1302,16 +1310,10 @@ void bloquear_por_io(pcb* p, t_dispositivo_io* disp, int tiempo) {
         
     } else {
         // El dispositivo está ocupado, encolamos el proceso
-        // Remover el proceso de BLOCKED temporalmente mientras espera en la cola del dispositivo
-       // pthread_mutex_lock(&mutex_cola_blocked);
-       // buscar_y_remover_de_lista_por_pid(cola_blocked, p->pid); // VER!! TENDRIA QUE QUEDAR BLOCKEADO
-       // pthread_mutex_unlock(&mutex_cola_blocked);
-        
         p->tiempo_io = tiempo;
         pthread_mutex_lock(&mutex_lista_dispositivos_io);
         list_add(disp->cola_espera, p);
         pthread_mutex_unlock(&mutex_lista_dispositivos_io);
-        //log_info(logger_kernel, "## (%d) - Dispositivo '%s' ocupado. Proceso encolado esperando (removido temporalmente de BLOCKED)", p->pid, disp->nombre);
     }
 }
 
@@ -1525,14 +1527,14 @@ void eliminar_dispositivo_io(t_dispositivo_io* disp) {
     list_remove_element(dispositivos_io, disp); // lo remueve de la lista de dispositivos
     pthread_mutex_unlock(&mutex_lista_dispositivos_io);
 
-    list_destroy(disp->cola_espera);  // Solo libera la lista, no los pcbs
+    list_destroy(disp->cola_espera);  // Solo libera la lista, no los pcbs*
     free(disp);                       // Libera el struct
 }
 
 // para liberar al dispositivo una vez finalizado el kernel
 void liberar_dispositivo_io(void* disp_void) {
     t_dispositivo_io* disp = (t_dispositivo_io*) disp_void;
-    list_destroy(disp->cola_espera);
+    list_destroy_and_destroy_elements(disp->cola_espera, liberar_pcb); // Ahora ademas de liberar la lista libera los pcb*
     free(disp);
 }
 
@@ -2091,7 +2093,7 @@ void limpiar_memoria_kernel() {
     destruir_colas_mutex_planificacion();
     log_info(logger_kernel, "Mutex de colas liberados");
     
-    // Liberar dispositivos IO y su mutex
+    // Liberar lista de dispositivos IO, su cola de espera (los pcb* a los q apuntaba) y su mutex
     destruir_lista_y_mutex_dispositivos_io();
     log_info(logger_kernel, "Lista de dispositivos IO liberada");
     
@@ -2116,8 +2118,6 @@ void limpiar_memoria_kernel() {
     
     // Liberar semáforos
     destruir_semaforos();
-    sem_destroy(&sem_procesos_en_ready);
-    sem_destroy(&sem_procesos_en_blocked);
     pthread_mutex_destroy(&mutex_pid);
     log_info(logger_kernel, "Semáforos liberados");
     
@@ -2130,4 +2130,14 @@ void limpiar_memoria_kernel() {
     // Liberar el logger al final
     log_info(logger_kernel, "Limpieza de memoria completada");
     log_destroy(logger_kernel);
+}
+
+void liberar_pcb(void* pcb_ptr){
+    pcb* proceso = (pcb*) pcb_ptr;
+
+    if (proceso->path_archivo != NULL) {
+        free(proceso->path_archivo);
+    }
+
+    free(proceso);
 }

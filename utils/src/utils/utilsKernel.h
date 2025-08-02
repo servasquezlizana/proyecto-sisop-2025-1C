@@ -160,7 +160,6 @@ extern sem_t sem_procesos_en_new_o_suspended_ready;
 extern sem_t sem_procesos_en_ready;
 
 // Semáforos para mediano plazo
-extern sem_t sem_procesos_en_ready;
 extern sem_t sem_procesos_en_blocked;
 
 // Semáforo para CPUs disponibles

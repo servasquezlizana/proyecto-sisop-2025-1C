@@ -143,7 +143,6 @@ int main(int argc, char *argv[]) {
 
     // 11. Liberar recursos y finalizar
     limpiar_memoria_kernel();  // Nueva función que libera toda la memoria
-    destruir_lista_y_mutex_dispositivos_io();
     close(server_dispatch);
     close(server_interrupt);
     close(server_io);
